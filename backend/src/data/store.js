@@ -23,11 +23,17 @@ function createMemoryStore({ now = () => new Date() } = {}) {
   const movementsById = new Map();
   /** Ingresos por `id`, como la tabla `incomes` (S5-02). */
   const incomesById = new Map();
+  /** Tarjetas y deudas por `id`, como las tablas `cards` y `debts` (S5-04). */
+  const cardsById = new Map();
+  const debtsById = new Map();
   /**
    * Código de recuperación vigente por cuenta (S4-19), como la tabla
    * `password_resets`: pedir otro reemplaza al anterior.
    */
   const resetsByUser = new Map();
+
+  /** Importe redondeado a centavos, como `numeric(14,2)`. */
+  const cents = (value) => Math.round(value * 100) / 100;
 
   /** Permiso vigente (`revokedAt` nulo) de esa pareja, o `undefined`. */
   const activeGrant = (userId, accountantId) =>
@@ -243,6 +249,140 @@ function createMemoryStore({ now = () => new Date() } = {}) {
       const income = incomesById.get(id);
       if (!income || income.userId !== userId) return false;
       return incomesById.delete(id);
+    },
+
+    // ── Tarjetas (S5-04) ───────────────────────────────────────────
+
+    /** Guarda una tarjeta de `userId` y la devuelve con `id` y `version` 1. */
+    async createCard({ userId, name, bank, creditLimit, usedBalance, cutDay, paymentDay, minimumPayment }) {
+      const stamp = now().toISOString();
+      const card = {
+        id: randomUUID(),
+        userId,
+        name,
+        bank,
+        creditLimit: cents(creditLimit),
+        usedBalance: cents(usedBalance),
+        cutDay,
+        paymentDay,
+        minimumPayment: cents(minimumPayment),
+        version: 1,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      cardsById.set(card.id, card);
+      return { ...card };
+    },
+
+    /** Tarjeta con ese `id`, de cualquier cuenta, o `null`. El servicio revisa el dueño. */
+    async findCardById(id) {
+      const card = cardsById.get(id);
+      return card ? { ...card } : null;
+    },
+
+    /** Tarjetas de `userId`, en el orden en que se registraron. */
+    async listCards({ userId }) {
+      return [...cardsById.values()]
+        .filter((c) => c.userId === userId)
+        .map((c) => ({ ...c }));
+    },
+
+    /**
+     * Cambia la tarjeta solo si es de `userId` y sigue en
+     * `expectedVersion`; sube la versión. Devuelve `null` si no se cambió.
+     */
+    async updateCard({ id, userId, expectedVersion, name, bank, creditLimit, usedBalance, cutDay, paymentDay, minimumPayment }) {
+      const card = cardsById.get(id);
+      if (!card || card.userId !== userId || card.version !== expectedVersion) return null;
+      Object.assign(card, {
+        name,
+        bank,
+        creditLimit: cents(creditLimit),
+        usedBalance: cents(usedBalance),
+        cutDay,
+        paymentDay,
+        minimumPayment: cents(minimumPayment),
+        version: card.version + 1,
+        updatedAt: now().toISOString(),
+      });
+      return { ...card };
+    },
+
+    /**
+     * Borra la tarjeta si es de `userId` y desliga sus pagos, que siguen en
+     * movimientos (`ON DELETE SET NULL`, S2-15). Devuelve `true` si la borró.
+     */
+    async deleteCard({ id, userId }) {
+      const card = cardsById.get(id);
+      if (!card || card.userId !== userId) return false;
+      for (const movement of movementsById.values()) {
+        if (movement.cardId === id) movement.cardId = null;
+      }
+      return cardsById.delete(id);
+    },
+
+    // ── Deudas (S5-04) ─────────────────────────────────────────────
+
+    /** Guarda una deuda de `userId` y la devuelve con `id` y `version` 1. */
+    async createDebt({ userId, name, monthlyPayment, remainingBalance, dueDate, status }) {
+      const stamp = now().toISOString();
+      const debt = {
+        id: randomUUID(),
+        userId,
+        name,
+        monthlyPayment: cents(monthlyPayment),
+        remainingBalance: cents(remainingBalance),
+        dueDate: dueDate.toISOString(),
+        status,
+        version: 1,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      debtsById.set(debt.id, debt);
+      return { ...debt };
+    },
+
+    /** Deuda con ese `id`, de cualquier cuenta, o `null`. El servicio revisa el dueño. */
+    async findDebtById(id) {
+      const debt = debtsById.get(id);
+      return debt ? { ...debt } : null;
+    },
+
+    /** Deudas de `userId`, de la que vence antes a la que vence después. */
+    async listDebts({ userId }) {
+      return [...debtsById.values()]
+        .filter((d) => d.userId === userId)
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt.localeCompare(b.createdAt))
+        .map((d) => ({ ...d }));
+    },
+
+    /**
+     * Cambia la deuda solo si es de `userId` y sigue en
+     * `expectedVersion`; sube la versión. Devuelve `null` si no se cambió.
+     */
+    async updateDebt({ id, userId, expectedVersion, name, monthlyPayment, remainingBalance, dueDate, status }) {
+      const debt = debtsById.get(id);
+      if (!debt || debt.userId !== userId || debt.version !== expectedVersion) return null;
+      Object.assign(debt, {
+        name,
+        monthlyPayment: cents(monthlyPayment),
+        remainingBalance: cents(remainingBalance),
+        dueDate: dueDate.toISOString(),
+        status,
+        version: debt.version + 1,
+        updatedAt: now().toISOString(),
+      });
+      return { ...debt };
+    },
+
+    /** Borra la deuda si es de `userId` y desliga sus pagos (S2-15). Devuelve `true` si la borró. */
+    async deleteDebt({ id, userId }) {
+      const debt = debtsById.get(id);
+      if (!debt || debt.userId !== userId) return false;
+      for (const movement of movementsById.values()) {
+        if (movement.debtId === id) movement.debtId = null;
+      }
+      return debtsById.delete(id);
     },
 
     /**

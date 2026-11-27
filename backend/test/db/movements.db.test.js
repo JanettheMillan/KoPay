@@ -65,7 +65,13 @@ test('DB-09 · HU-04 · la tabla movements rechaza monto cero, textos vacíos, t
   expect(await insert({ type: 'otro' })).toBe('23514');
   expect(await insert({ card: u })).toBe('23514'); // regular con tarjeta
   expect(await insert({ type: 'payment', card: u, debt: u })).toBe('23514');
-  expect(await insert({ type: 'payment', card: u })).toBeNull();
+  // Desde S5-04, card_id es llave foránea: el pago necesita una tarjeta real.
+  const card = await client.query(
+    `INSERT INTO cards (user_id, name, bank, credit_limit, cut_day, payment_day)
+     VALUES ($1, 'Oro', 'BBVA', 1000, 5, 25) RETURNING id`,
+    [user],
+  );
+  expect(await insert({ type: 'payment', card: card.rows[0].id })).toBeNull();
   expect(await insert({ type: 'payment' })).toBeNull(); // pago desligado (S2-15)
   // Cabe en numeric(14,2), pero pasa del máximo de la app: lo detiene el CHECK.
   expect(await insert({ amount: 1000000000 })).toBe('23514');

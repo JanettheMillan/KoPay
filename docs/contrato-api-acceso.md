@@ -388,6 +388,82 @@ Campos de `POST` y `PUT` (se revisan todos a la vez, igual que en la app):
 - Los campos `id`, `userId`, `category`, `createdAt` y `updatedAt` que mande la app se ignoran. En la app, un ingreso se muestra en Movimientos con la categoría "Ingreso" (`Income.toMovement`), pero esa categoría no se guarda.
 - "Ingresos del mes" en Inicio (HU-09) es la suma de `GET /api/incomes?month=AAAA-MM`. Crear, editar la fecha o borrar un ingreso cambia esa consulta en la siguiente lectura.
 
+### 3.14 `/api/cards` · Tarjetas (HU-13, HU-14, HU-15, S5-04)
+
+Mismas reglas de sesión, dueño y respuestas que `/api/movements` (§3.12): sin sesión `401`, con una cuenta `accountant` `403`, el dueño siempre es la cuenta de la sesión y una tarjeta de otra cuenta responde `404` igual que una que no existe.
+
+Una tarjeta en las respuestas:
+
+```json
+{
+  "id": "d5e6…", "name": "Oro", "bank": "BBVA", "creditLimit": 20000, "usedBalance": 4500.5,
+  "available": 15499.5, "cutDay": 5, "paymentDay": 25, "minimumPayment": 900, "version": 1,
+  "createdAt": "2026-11-27T18:30:00.000Z", "updatedAt": "2026-11-27T18:30:00.000Z"
+}
+```
+
+`available` es el crédito disponible: `creditLimit − usedBalance`, con mínimo 0, igual que `CardModel.available`. La API lo calcula en cada respuesta y no se guarda (HU-13, HU-14).
+
+| Método y ruta | Éxito | Errores propios |
+| :--- | :--- | :--- |
+| `GET /api/cards` | `200 { "cards": [ … ] }`, en el orden en que se registraron (como la app) | — |
+| `GET /api/cards/:id` | `200 { "card" }` | `404 NOT_FOUND` si no existe o es de otra cuenta |
+| `POST /api/cards` | `201 { "card" }` con `version: 1` | `400 VALIDATION_FAILED` con `fields` |
+| `PUT /api/cards/:id` | `200 { "card" }` con la `version` aumentada en 1 y `available` recalculado | `400`, `404`, `409 VERSION_CONFLICT` |
+| `DELETE /api/cards/:id` | `204` sin cuerpo. Sus pagos siguen en `/api/movements` con `cardId: null` (S2-15) | `404` |
+
+Campos de `POST` y `PUT`, revisados todos a la vez, con las reglas de `Validators.checkCard` en la app:
+
+| Campo | Regla | Mensaje en `fields` |
+| :--- | :--- | :--- |
+| `name` | Obligatorio, de 1 a 40 caracteres sin espacios a los lados. | `Escribe el nombre de la tarjeta` / `El nombre puede tener hasta 40 caracteres` |
+| `bank` | Obligatorio, de 1 a 40 caracteres. | `Escribe el banco` / `El banco puede tener hasta 40 caracteres` |
+| `creditLimit` | Número **mayor que cero**, con máximo dos decimales y hasta 999,999,999.99. | `Escribe un monto` / `Escribe un monto válido, por ejemplo 150.50` / `El monto debe ser mayor que cero` / `El monto es demasiado grande` / `Usa máximo dos decimales` |
+| `usedBalance` | Opcional: si no llega, vale 0. Número de 0 en adelante, con las mismas reglas de decimales y máximo. Puede pasar del límite; entonces `available` es 0. | `El monto no puede ser negativo` y los demás de `creditLimit` |
+| `minimumPayment` | Opcional (0). Mismas reglas que `usedBalance`. | Igual que `usedBalance` |
+| `cutDay`, `paymentDay` | Entero de 1 a 31. | `Elige un día entre 1 y 31` |
+| `version` | Solo en `PUT`, opcional. Igual que en §3.12. | `La versión debe ser un número entero mayor que cero` |
+
+- Los campos `id`, `userId`, `available`, `createdAt` y `updatedAt` que mande la app se ignoran.
+- Editar la tarjeta puede cambiar `usedBalance` (HU-14). Los pagos que lo bajan se registran desde la tarjeta en S5-05.
+
+### 3.15 `/api/debts` · Deudas (HU-19, HU-21, S5-04)
+
+Mismas reglas de sesión, dueño y respuestas que §3.14.
+
+Una deuda en las respuestas:
+
+```json
+{
+  "id": "e7f8…", "name": "Préstamo auto", "monthlyPayment": 3500, "remainingBalance": 42000,
+  "dueDate": "2026-12-10T00:00:00.000Z", "status": "pending", "version": 1,
+  "createdAt": "2026-11-27T18:30:00.000Z", "updatedAt": "2026-11-27T18:30:00.000Z"
+}
+```
+
+`status` lo pone la API según el saldo, igual que `DebtProvider`: `remainingBalance` en 0 es `"paid"` y cualquier otro saldo es `"pending"` (HU-21). El `status` que mande la app se ignora, y la tabla no permite que queden desfasados.
+
+| Método y ruta | Éxito | Errores propios |
+| :--- | :--- | :--- |
+| `GET /api/debts` | `200 { "debts": [ … ] }`, de la que vence antes a la que vence después (como la app) | — |
+| `GET /api/debts/:id` | `200 { "debt" }` | `404 NOT_FOUND` si no existe o es de otra cuenta |
+| `POST /api/debts` | `201 { "debt" }` con `version: 1` | `400 VALIDATION_FAILED` con `fields` |
+| `PUT /api/debts/:id` | `200 { "debt" }` con la `version` aumentada en 1 y el `status` recalculado | `400`, `404`, `409 VERSION_CONFLICT` |
+| `DELETE /api/debts/:id` | `204` sin cuerpo. Sus pagos siguen en `/api/movements` con `debtId: null` (S2-15) | `404` |
+
+Campos de `POST` y `PUT`, con las reglas de `Validators.checkDebt`:
+
+| Campo | Regla | Mensaje en `fields` |
+| :--- | :--- | :--- |
+| `name` | Obligatorio, de 1 a 40 caracteres sin espacios a los lados. | `Escribe el nombre de la deuda` / `El nombre puede tener hasta 40 caracteres` |
+| `monthlyPayment` | Obligatorio. Número de 0 en adelante, con máximo dos decimales y hasta 999,999,999.99. | `Escribe un monto` / `Escribe un monto válido, por ejemplo 150.50` / `El monto no puede ser negativo` / `El monto es demasiado grande` / `Usa máximo dos decimales` |
+| `remainingBalance` | Igual que `monthlyPayment`. 0 deja la deuda pagada. | Igual que `monthlyPayment` |
+| `dueDate` | Igual que `date` en §3.12. | `Escribe una fecha válida (AAAA-MM-DD)` |
+| `version` | Solo en `PUT`, opcional. Igual que en §3.12. | `La versión debe ser un número entero mayor que cero` |
+
+- Los campos `id`, `userId`, `status`, `createdAt` y `updatedAt` que mande la app se ignoran.
+- Los pagos que bajan `remainingBalance` y los próximos vencimientos (HU-20, HU-23) llegan en S5-05.
+
 ## 4. Resumen de rutas
 
 | Método y ruta | Sesión | Tarjeta | Éxito | Errores propios |
@@ -407,6 +483,8 @@ Campos de `POST` y `PUT` (se revisan todos a la vez, igual que en la app):
 | `GET /api/clients/:userId/summary` y `/movements` `?month=AAAA-MM` | Sí, `accountant` con permiso | S5-03 | `200 { month, income, expenses, payments, balance }` y `200 { movements, incomes }` | `VALIDATION_FAILED`, `FORBIDDEN` |
 | `GET`, `POST /api/movements` y `GET`, `PUT`, `DELETE /api/movements/:id` | Sí, `user` | S5-01 | `200`/`201 { movement(s) }`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
 | `GET`, `POST /api/incomes` y `GET`, `PUT`, `DELETE /api/incomes/:id` | Sí, `user` | S5-02 | `200`/`201 { income(s) }`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
+| `GET`, `POST /api/cards` y `GET`, `PUT`, `DELETE /api/cards/:id` | Sí, `user` | S5-04 | `200`/`201 { card(s) }` con `available`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
+| `GET`, `POST /api/debts` y `GET`, `PUT`, `DELETE /api/debts/:id` | Sí, `user` | S5-04 | `200`/`201 { debt(s) }` con `status`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
 | `GET /api/exchange-rates` | Sí, cualquier rol | S5-06 | `200 { base, quote, rate, date, source }` | `UNAVAILABLE` |
 
 ## 5. Casos de prueba del contrato

@@ -7,10 +7,12 @@ const { createMemoryStore } = require('./data/store');
 const { errorHandler, notFound } = require('./middleware/errors');
 const { createRbac } = require('./middleware/rbac');
 const { apiRoutes } = require('./routes');
+const { cardRoutes, debtRoutes } = require('./routes/cards.routes');
 const { incomeRoutes } = require('./routes/incomes.routes');
 const { movementRoutes } = require('./routes/movements.routes');
 const { createAccountantAccessService } = require('./services/accountant-access.service');
 const { createAuthService } = require('./services/auth.service');
+const { createCardService, createDebtService } = require('./services/card.service');
 const { createClientFinanceService } = require('./services/client-finance.service');
 const { createExchangeRateService } = require('./services/exchange-rate.service');
 const { createHealthService } = require('./services/health.service');
@@ -38,15 +40,21 @@ function createApp({
   const sessionService = createSessionService({ store, now, secret: config.jwtSecret });
   const movementService = createMovementService({ store });
   const incomeService = createIncomeService({ store });
+  const cardService = createCardService({ store });
+  const debtService = createDebtService({ store });
   const services = {
     // Rutas de cada recurso financiero; las pruebas pueden reemplazarlas.
     financeRegistrars: {
       movements: movementRoutes({ movementService }),
       incomes: incomeRoutes({ incomeService }),
+      cards: cardRoutes({ cardService }),
+      debts: debtRoutes({ debtService }),
       ...financeRegistrars,
     },
     movementService,
     incomeService,
+    cardService,
+    debtService,
     healthService: createHealthService({ store, config }),
     sessionService,
     authService: createAuthService({
