@@ -5,10 +5,12 @@ import 'package:provider/provider.dart';
 
 import '../providers/session_provider.dart';
 import '../services/auth_api.dart';
+import '../services/recovery_api.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/auth_validators.dart';
 import '../widgets/ui_kit.dart';
+import 'recover_screen.dart';
 import 'register_screen.dart';
 
 /// Iniciar sesión (S3-11, HU-31).
@@ -26,6 +28,9 @@ import 'register_screen.dart';
 ///   permite reintentar.
 ///
 /// Nunca muestra la contraseña ni dice si el correo tiene cuenta.
+///
+/// "¿Olvidaste tu contraseña?" abre Recuperar acceso (S4-20). Si la
+/// contraseña cambió, regresa con el correo escrito y un aviso.
 class LoginScreen extends StatefulWidget {
   /// Correo que llega escrito, por ejemplo al volver de Crear cuenta.
   final String? initialEmail;
@@ -58,6 +63,9 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _showPassword = false;
   Map<String, String> _serverFields = const {};
   String? _banner;
+
+  /// Aviso de éxito, por ejemplo al volver de Recuperar acceso.
+  String? _info;
 
   @override
   void initState() {
@@ -100,6 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _submitted = true;
       _serverFields = const {};
       _banner = null;
+      _info = null;
     });
     if (!_formKey.currentState!.validate()) return;
 
@@ -163,6 +172,27 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  /// Abre Recuperar acceso (S4-20). Si la contraseña cambió, regresa con
+  /// el correo y avisa; la API no abre sesión (contrato §3.8).
+  Future<void> _openRecover() async {
+    final s = AppStrings.read(context);
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => RecoverScreen(initialEmail: _email.text.trim()),
+      ),
+    );
+    if (email != null && mounted) {
+      setState(() {
+        _email.text = email;
+        _password.clear();
+        _banner = null;
+        _serverFields = const {};
+        _submitted = false;
+        _info = s.passwordChangedNotice;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
@@ -197,6 +227,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 text: s.sessionExpiredNotice,
                 color: AppColors.text2,
                 icon: Icons.info_outline_rounded,
+              ),
+            if (_info != null && _banner == null)
+              _Notice(
+                key: const Key('login-info'),
+                text: _info!,
+                color: AppColors.green,
+                icon: Icons.check_circle_outline_rounded,
               ),
             if (_banner != null)
               _Notice(
@@ -272,6 +309,13 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            // Solo si la app tiene la API de recuperación (S4-20).
+            if (context.read<RecoveryApi?>() != null)
+              TextButton(
+                key: const Key('login-forgot'),
+                onPressed: _sending ? null : _openRecover,
+                child: Text(s.forgotPassword),
+              ),
             TextButton(
               key: const Key('login-to-register'),
               onPressed: _sending ? null : _openRegister,

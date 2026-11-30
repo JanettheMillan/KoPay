@@ -21,6 +21,7 @@ import 'services/clients_api.dart';
 import 'services/http_auth_api.dart';
 import 'services/incomes_api.dart';
 import 'services/movements_api.dart';
+import 'services/recovery_api.dart';
 import 'services/session_store.dart';
 import 'utils/app_strings.dart';
 import 'utils/app_colors.dart';
@@ -55,6 +56,11 @@ void main() {
         Provider<ClientsApi>(
           create: (_) => HttpClientsApi(),
           dispose: (_, api) => (api as HttpClientsApi).close(),
+        ),
+        // Recuperar acceso sin sesión (S4-20, contrato §3.7 y §3.8).
+        Provider<RecoveryApi>(
+          create: (_) => HttpRecoveryApi(),
+          dispose: (_, api) => (api as HttpRecoveryApi).close(),
         ),
         // Sesión guardada en el dispositivo y renovación (S4-08). La
         // navegación con sesión (S3-12) decide qué pantalla abrir.
