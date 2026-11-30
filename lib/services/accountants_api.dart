@@ -1,10 +1,6 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 
-import 'api_config.dart';
-import 'auth_api.dart';
+import 'api_http.dart';
 
 /// Contador que la persona usuaria autorizó (contrato §3.6, S4-05).
 class AccountantGrant {
@@ -65,27 +61,24 @@ abstract class AccountantsApi {
   Future<void> revoke(String accessToken, String grantId);
 }
 
-/// [AccountantsApi] por HTTP. Sigue las mismas reglas que `HttpAuthApi`
-/// (S4-07): un error `{ error, code, fields? }` es [ApiException] y sin red,
-/// tiempo agotado o una respuesta que no es JSON es [NetworkException].
+/// [AccountantsApi] por HTTP, con el envío común de [ApiHttp].
 class HttpAccountantsApi implements AccountantsApi {
   HttpAccountantsApi({
     http.Client? client,
     Uri? baseUrl,
-    this.timeout = const Duration(seconds: 10),
-  }) : _client = client ?? http.Client(),
-       _ownsClient = client == null,
-       baseUrl = baseUrl ?? ApiConfig.baseUrl;
+    Duration timeout = const Duration(seconds: 10),
+  }) : _http = ApiHttp(client: client, baseUrl: baseUrl, timeout: timeout);
 
-  final http.Client _client;
-  final bool _ownsClient;
-  final Uri baseUrl;
-  final Duration timeout;
+  final ApiHttp _http;
 
   @override
   Future<List<AccountantGrant>> list(String accessToken) async {
-    final body = await _send('GET', '/api/accountants', accessToken);
-    return _parse(
+    final body = await _http.send(
+      'GET',
+      '/api/accountants',
+      token: accessToken,
+    );
+    return ApiHttp.parse(
       () => (body['grants'] as List)
           .map((g) => AccountantGrant.fromMap(g as Map<String, dynamic>))
           .toList(),
@@ -97,77 +90,26 @@ class HttpAccountantsApi implements AccountantsApi {
     String accessToken,
     String accountantEmail,
   ) async {
-    final body = await _send(
+    final body = await _http.send(
       'POST',
       '/api/accountants',
-      accessToken,
+      token: accessToken,
       body: {'accountantEmail': accountantEmail},
     );
-    return _parse(
+    return ApiHttp.parse(
       () => AccountantGrant.fromMap(body['grant'] as Map<String, dynamic>),
     );
   }
 
   @override
   Future<void> revoke(String accessToken, String grantId) async {
-    await _send(
+    await _http.send(
       'DELETE',
       '/api/accountants/${Uri.encodeComponent(grantId)}',
-      accessToken,
+      token: accessToken,
     );
   }
 
   /// Cierra las conexiones si el cliente lo creó esta clase.
-  void close() {
-    if (_ownsClient) _client.close();
-  }
-
-  Future<Map<String, dynamic>> _send(
-    String method,
-    String path,
-    String token, {
-    Map<String, Object?>? body,
-  }) async {
-    final request =
-        http.Request(method, baseUrl.replace(path: '${baseUrl.path}$path'))
-          ..headers['Accept'] = 'application/json'
-          ..headers['Authorization'] = 'Bearer $token';
-    if (body != null) {
-      request.headers['Content-Type'] = 'application/json; charset=utf-8';
-      request.body = jsonEncode(body);
-    }
-
-    final http.Response response;
-    try {
-      response = await http.Response.fromStream(
-        await _client.send(request).timeout(timeout),
-      ).timeout(timeout);
-    } on TimeoutException {
-      throw const NetworkException();
-    } on http.ClientException {
-      throw const NetworkException();
-    }
-
-    if (response.statusCode == 204) return const {};
-    final Map<String, dynamic> json;
-    try {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is! Map<String, dynamic>) throw const NetworkException();
-      json = decoded;
-    } on FormatException {
-      throw const NetworkException();
-    }
-    if (response.statusCode >= 200 && response.statusCode < 300) return json;
-    throw ApiException.fromBody(response.statusCode, json);
-  }
-
-  static T _parse<T>(T Function() read) {
-    try {
-      return read();
-    } on TypeError {
-      throw const NetworkException();
-    } on FormatException {
-      throw const NetworkException();
-    }
-  }
+  void close() => _http.close();
 }

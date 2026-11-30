@@ -161,6 +161,18 @@ class AppStrings {
     required this.retry,
     required this.clientAccessRevoked,
     required this.clientsLoadError,
+    required this.forgotPassword,
+    required this.recoverTitle,
+    required this.recoverSubtitle,
+    required this.sendCode,
+    required this.codeSentNotice,
+    required this.codeLabel,
+    required this.codeHint,
+    required this.newPasswordLabel,
+    required this.changePassword,
+    required this.resendCode,
+    required this.useOtherEmail,
+    required this.passwordChangedNotice,
   });
 
   final String navHome;
@@ -336,6 +348,19 @@ class AppStrings {
   final String revokeBody;
   final String accessRevoked;
   final String retry;
+  // Recuperar acceso (S4-20, HU-32). Los errores vienen del contrato.
+  final String forgotPassword;
+  final String recoverTitle;
+  final String recoverSubtitle;
+  final String sendCode;
+  final String codeSentNotice;
+  final String codeLabel;
+  final String codeHint;
+  final String newPasswordLabel;
+  final String changePassword;
+  final String resendCode;
+  final String useOtherEmail;
+  final String passwordChangedNotice;
 
   /// Aviso del contador cuando la persona le retiró el acceso (S5-09).
   final String clientAccessRevoked;
@@ -507,6 +532,19 @@ class AppStrings {
     clientAccessRevoked:
         '{a} ya no te da acceso a sus datos. Tu lista de clientes se actualizó.',
     clientsLoadError: 'No se pudieron cargar los datos.',
+    forgotPassword: '¿Olvidaste tu contraseña?',
+    recoverTitle: 'Recuperar acceso',
+    recoverSubtitle: 'Te enviaremos un código de 6 dígitos a tu correo.',
+    sendCode: 'Enviar código',
+    codeSentNotice:
+        'Si el correo tiene una cuenta, te enviamos un código. Vence en 15 minutos.',
+    codeLabel: 'Código',
+    codeHint: '6 dígitos',
+    newPasswordLabel: 'Contraseña nueva',
+    changePassword: 'Cambiar contraseña',
+    resendCode: 'Enviar otro código',
+    useOtherEmail: 'Usar otro correo',
+    passwordChangedNotice: 'Tu contraseña cambió. Inicia sesión con la nueva.',
   );
 
   static const AppStrings en = AppStrings._(
@@ -669,6 +707,19 @@ class AppStrings {
     clientAccessRevoked:
         '{a} no longer gives you access to their data. Your client list was updated.',
     clientsLoadError: 'Could not load the data.',
+    forgotPassword: 'Forgot your password?',
+    recoverTitle: 'Recover access',
+    recoverSubtitle: "We'll send a 6-digit code to your email.",
+    sendCode: 'Send code',
+    codeSentNotice:
+        'If the email has an account, we sent a code. It expires in 15 minutes.',
+    codeLabel: 'Code',
+    codeHint: '6 digits',
+    newPasswordLabel: 'New password',
+    changePassword: 'Change password',
+    resendCode: 'Send another code',
+    useOtherEmail: 'Use another email',
+    passwordChangedNotice: 'Your password changed. Sign in with the new one.',
   );
 
   /// Reemplaza `{a}`, `{b}`, `{c}`, `{d}` de [template] por [values].
