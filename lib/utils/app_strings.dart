@@ -173,6 +173,15 @@ class AppStrings {
     required this.resendCode,
     required this.useOtherEmail,
     required this.passwordChangedNotice,
+    required this.accountSection,
+    required this.roleUser,
+    required this.roleAccountant,
+    required this.offlineNotice,
+    required this.stillOffline,
+    required this.logout,
+    required this.logoutTitle,
+    required this.logoutBody,
+    required this.logoutError,
   });
 
   final String navHome;
@@ -361,6 +370,16 @@ class AppStrings {
   final String resendCode;
   final String useOtherEmail;
   final String passwordChangedNotice;
+  // Perfil y estados de sesión (S4-10, HU-31, HU-33).
+  final String accountSection;
+  final String roleUser;
+  final String roleAccountant;
+  final String offlineNotice;
+  final String stillOffline;
+  final String logout;
+  final String logoutTitle;
+  final String logoutBody;
+  final String logoutError;
 
   /// Aviso del contador cuando la persona le retiró el acceso (S5-09).
   final String clientAccessRevoked;
@@ -545,6 +564,16 @@ class AppStrings {
     resendCode: 'Enviar otro código',
     useOtherEmail: 'Usar otro correo',
     passwordChangedNotice: 'Tu contraseña cambió. Inicia sesión con la nueva.',
+    accountSection: 'CUENTA',
+    roleUser: 'Usuario',
+    roleAccountant: 'Contador',
+    offlineNotice: 'Sin conexión. Usas la sesión guardada en este teléfono.',
+    stillOffline: 'Sigue sin conexión. Intenta más tarde.',
+    logout: 'Cerrar sesión',
+    logoutTitle: '¿Cerrar sesión?',
+    logoutBody:
+        'Para volver a ver tus datos tendrás que iniciar sesión otra vez.',
+    logoutError: 'No se pudo cerrar la sesión. Intenta otra vez.',
   );
 
   static const AppStrings en = AppStrings._(
@@ -720,6 +749,15 @@ class AppStrings {
     resendCode: 'Send another code',
     useOtherEmail: 'Use another email',
     passwordChangedNotice: 'Your password changed. Sign in with the new one.',
+    accountSection: 'ACCOUNT',
+    roleUser: 'User',
+    roleAccountant: 'Accountant',
+    offlineNotice: 'Offline. You are using the session saved on this phone.',
+    stillOffline: 'Still offline. Try again later.',
+    logout: 'Sign out',
+    logoutTitle: 'Sign out?',
+    logoutBody: 'You will need to sign in again to see your data.',
+    logoutError: 'Could not sign out. Please try again.',
   );
 
   /// Reemplaza `{a}`, `{b}`, `{c}`, `{d}` de [template] por [values].
