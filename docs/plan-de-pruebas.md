@@ -1102,6 +1102,29 @@ Pruebas nuevas que no están en el plan, en `test/home_screen_test.dart`:
 
 **Resumen:** 50 pruebas del bloque aprobadas, 393 de la suite aprobadas, 3 omitidas y 0 fallidas. Sin defectos nuevos.
 
+### 8.9 Reejecución de los casos que seguían Bloqueados (S5-15)
+
+Los casos UT-03, UT-20 y UT-33 ya tienen su reejecución en §8.4, §8.6 y §8.7. Esta sección cubre los que el plan todavía marca como **Bloqueado** en §8.1 y §8.2 porque la función de la que dependían no existía. Los resultados de §8.1 y §8.2 se conservan como registro de la primera ejecución.
+
+| Campo | Valor |
+| :--- | :--- |
+| Tarjeta | S5-15 · [#101](https://github.com/JanettheMillan/KoPay/issues/101) |
+| Fecha | 2026-12-01 |
+| Responsable | `GleipM` |
+| Versión o commit | `develop` en `90fdfb6` |
+| Entorno | Windows 11, Flutter 3.50.1, `flutter test` sin dispositivo |
+| Comando | `flutter test test/unit_models_formats_test.dart test/cards_debts_payments_flows_test.dart test/authenticated_app_test.dart` |
+
+| Caso | Antes | Ahora | Observado |
+| :--- | :--- | :--- | :--- |
+| UT-14 · Formato de importe | Bloqueado (HU-24) | **Aprobado** | `UT-14 · HU-24` comprueba MXN, USD y EUR; `UT-14 (parcial)` conserva la comprobación en MXN. |
+| UT-15 · Formato de fecha | Bloqueado (HU-25) | **Aprobado en español; sin caso en inglés** | Pasa lo que se comprobó en §8.1: el mapa guarda `2026-10-08T00:00:00.000`, `fullDate` da `08/10/2026` y `shortDate` da `8 oct`. La app ya cambia los nombres de mes con el idioma (`FormatUtils.monthNamesEn`), pero UT-15 no lo comprueba. |
+| UI-07 · Pago inválido de deuda | Bloqueado (HU-22) | **Aprobado** | Con los datos del plan (saldo 300; pagos de 0 y 301) no se guarda nada; está en `test/cards_debts_payments_flows_test.dart` (S2-17, [#215](https://github.com/JanettheMillan/KoPay/pull/215)). |
+| FUT-25 · Entrada a vista de contador | Bloqueado (HU-37) | **Aprobado** | Con una cuenta de usuario y con una de contador, cada una ve su navegación; está en `test/authenticated_app_test.dart` (S4-18, [#240](https://github.com/JanettheMillan/KoPay/pull/240)). |
+| UT-30 · Fecha relativa de hoy y ayer | Bloqueado | **Sigue Bloqueado** | No existe una función de fecha relativa; la prueba está omitida. |
+
+**Resumen:** 42 pruebas de estos tres archivos aprobadas, 1 omitida (UT-30) y 0 fallidas. UT-14, UI-07 y FUT-25 pasan de Bloqueado a Aprobado; UT-15 queda aprobado solo en español y UT-30 sigue bloqueado.
+
 ## 9. Alineación con el Manual de Estilo
 
 Esta sección **agrega** pruebas y evidencia para cumplir la Definition of Done (DoD, sección 5.2) del *Manual de Estilo de Trabajo: KoPay V2*. No modifica las historias de usuario, sus criterios ni los casos de las secciones 4 a 6; los casos nuevos se enlazan a historias que ya existen.
