@@ -25,4 +25,4 @@ Capturas de la app actual para las tarjetas cuya pantalla no tenía captura en s
 | `contador-resumen.png` | Resumen de Ana que ve el contador; coincide con su Inicio | #95 (S5-09) |
 | `contador-historial.png` | Historial del mes de Ana, marcado "Solo lectura" | #95 (S5-09) |
 
-**Observación:** en el resumen del contador, la fila "Pagos de tarjeta" ($1,500) suma también el pago de la deuda ($1,000). El total es correcto y coincide con "Pagos" de Inicio de Ana, pero la etiqueta debería decir solo "Pagos".
+**Observación:** en el resumen del contador, la fila "Pagos de tarjeta" ($1,500) suma también el pago de la deuda ($1,000). El total es correcto y coincide con "Pagos" de Inicio de Ana, pero la etiqueta debería decir solo "Pagos". **Corregido el mismo día:** ahora dice "Pagos de tarjetas y deudas" (`contador-resumen-etiqueta-corregida.png`).

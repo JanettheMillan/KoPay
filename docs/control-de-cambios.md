@@ -21,6 +21,8 @@ Registra los cambios al alcance, a los requisitos o al plan después de aprobars
 | CC-08 | 1 dic 2026 | La API no sigue redirecciones de Banxico | D-13: el token se reenviaba a otro servidor | Servicio de tipo de cambio | [#249](https://github.com/JanettheMillan/KoPay/issues/249), [#250](https://github.com/JanettheMillan/KoPay/pull/250) |
 | CC-09 | 1 dic 2026 | Se define cómo anular un pago guardado en la API (`DELETE …/payments/:paymentId`) | Completar D-10 con la API | Contrato §3.16.1; falta implementar | [#211](https://github.com/JanettheMillan/KoPay/issues/211), [#252](https://github.com/JanettheMillan/KoPay/pull/252) |
 
+| CC-10 | 1 dic 2026 | En el resumen del contador, "Pagos de tarjeta" pasa a "Pagos de tarjetas y deudas" | La cifra ya sumaba ambos pagos; solo el texto era impreciso | Texto en español e inglés | [captura](evidencias/capturas-2026-12-01/contador-resumen-etiqueta-corregida.png) |
+
 ## 2. Cambios descartados o que quedan fuera
 
 | ID | Fecha | Qué | Decisión | Registro |
@@ -34,4 +36,3 @@ Registra los cambios al alcance, a los requisitos o al plan después de aprobars
 | :--- | :--- | :--- |
 | Pantalla del tipo de cambio en la app (HU-35) | La API está lista (Banxico FIX en Railway); la pantalla no se priorizó | [revision-contrato-s4-14.md](revision-contrato-s4-14.md), [pruebas-s5-14.md](pruebas-s5-14.md) |
 | Implementar la anulación de pagos en la API | El contrato se aprobó el 1 de diciembre; la app avisa y no cambia nada mientras tanto | [#211](https://github.com/JanettheMillan/KoPay/issues/211) |
-| Etiqueta "Pagos de tarjeta" en el resumen del contador, que también suma pagos de deudas | El total es correcto; solo el texto es impreciso | [capturas-2026-12-01](evidencias/capturas-2026-12-01/README.md) |
