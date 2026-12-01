@@ -6,7 +6,7 @@ Dirección de la API Node que usa la app, por ambiente. Se elige **al compilar**
 | :--- | :--- | :--- |
 | `dev.json` | Emulador de Android con `npm start` en la computadora. | `http://10.0.2.2:3000` |
 | `dev-local.json` | Simulador de iOS, escritorio (macOS, Windows) o web, con la API en la misma computadora. | `http://localhost:3000` |
-| `prod.json` | APK de entrega, contra la API publicada en Railway (#189). Siempre `https`. | **Pendiente:** el dominio sale del despliegue. Hoy dice `kopay-api-pendiente.invalid`, que no existe a propósito: un APK compilado así no se conecta y muestra "No se pudo conectar con KoPay". |
+| `prod.json` | APK de entrega, contra la API publicada en Railway (#189). Siempre `https`. | `https://kopay-api-production.up.railway.app` (S5-21, #189). |
 
 ## Comandos
 
