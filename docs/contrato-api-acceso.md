@@ -5,7 +5,7 @@
 
 Este documento fija lo que la API Node.js recibe y responde en el registro y el inicio de sesión, y la forma de **todos** los errores de la API. Node (S3-07, S3-08, S3-09, S4-01, S4-02, S4-19) lo implementa y Flutter (S3-10, S3-11, S3-12, S4-07, S4-08, S4-20) lo consume. Si una tarjeta necesita cambiarlo, el cambio se hace primero aquí, en un PR propio, y se avisa a ambos lados.
 
-La forma de los errores (sección 2) ya está implementada en `backend/src/errors.js` y `backend/src/middleware/errors.js`. Todas las rutas de la sección 3 ya existen; la tarjeta que creó cada una está en su título y en la sección 4. El recorrido de S4-14 ([revision-contrato-s4-14.md](revision-contrato-s4-14.md)) comprobó que lo que responden coincide con este documento.
+La forma de los errores (sección 2) ya está implementada en `backend/src/errors.js` y `backend/src/middleware/errors.js`. Todas las rutas de la sección 3 ya existen, salvo la anulación de pagos de §3.16.1, definida en #211 y pendiente de implementar; la tarjeta que creó cada una está en su título y en la sección 4. El recorrido de S4-14 ([revision-contrato-s4-14.md](revision-contrato-s4-14.md)) comprobó que lo que responden coincide con este documento.
 
 ## 1. Reglas generales
 
@@ -350,7 +350,7 @@ Campos de `POST` y `PUT` (se revisan todos a la vez, igual que en la app):
 | `version` | Solo en `PUT`, opcional: la versión que la app leyó. Si ya no es la guardada, `409 VERSION_CONFLICT` sin cambiar nada (sincronización, HU-36). | `La versión debe ser un número entero mayor que cero` |
 
 - Los campos `id`, `userId`, `cardId`, `debtId`, `createdAt` y `updatedAt` que mande la app se ignoran.
-- **Pagos:** los movimientos `type: "payment"` aparecen en `GET`, pero se registran desde su tarjeta o deuda (§3.16), para que el saldo no quede desfasado (S2-15). Un `POST` con `type: "payment"`, o un `PUT` o `DELETE` sobre un pago, responde `400` con `fields.type`: `Los pagos se registran desde su tarjeta o deuda`.
+- **Pagos:** los movimientos `type: "payment"` aparecen en `GET`, pero se registran desde su tarjeta o deuda (§3.16), para que el saldo no quede desfasado (S2-15). Un `POST` con `type: "payment"`, o un `PUT` o `DELETE` sobre un pago, responde `400` con `fields.type`: `Los pagos se registran desde su tarjeta o deuda`. Para anular un pago y devolver el saldo se usa `DELETE /api/cards/:id/payments/:paymentId` o `DELETE /api/debts/:id/payments/:paymentId` (§3.16.1, #211); nunca se borra el pago por `/api/movements`.
 - El `409` se responde también si dos `PUT` llegan a la vez: solo uno gana.
 
 ### 3.13 `/api/incomes` · Ingresos (HU-02, HU-09, S5-02)
@@ -464,7 +464,7 @@ Campos de `POST` y `PUT`, con las reglas de `Validators.checkDebt`:
 - Los campos `id`, `userId`, `status`, `createdAt` y `updatedAt` que mande la app se ignoran.
 - Los pagos que bajan `remainingBalance` están en §3.16 y los próximos vencimientos (HU-20, HU-23) en §3.17.
 
-### 3.16 `/api/cards/:id/payments` y `/api/debts/:id/payments` · Pagos (HU-16, HU-17, HU-20, HU-21, HU-22, S5-05)
+### 3.16 `/api/cards/:id/payments` y `/api/debts/:id/payments` · Pagos (HU-16, HU-17, HU-20, HU-21, HU-22, S5-05, D-10, #211)
 
 Mismas reglas de sesión y dueño que §3.14. Una tarjeta o deuda de otra cuenta, o que no existe, responde `404 NOT_FOUND`, aunque los datos del pago también vengan mal.
 
@@ -476,6 +476,8 @@ Un pago es un movimiento `type: "payment"` (§3.12) ligado a su tarjeta o deuda,
 | `GET /api/cards/:id/payments` | `200 { "payments": [ … ] }`, del más reciente al más antiguo | `404` |
 | `POST /api/debts/:id/payments` | `201 { "payment", "debt" }`: la deuda con `remainingBalance` descontado; si llega a 0, `status: "paid"` (HU-21) | `400` con `fields`; `404` |
 | `GET /api/debts/:id/payments` | `200 { "payments": [ … ] }` | `404` |
+| `DELETE /api/cards/:id/payments/:paymentId` | `200 { "card" }`: el pago se borra y su importe vuelve al `usedBalance`; `available`, `version` y `updatedAt` se recalculan | `404` |
+| `DELETE /api/debts/:id/payments/:paymentId` | `200 { "debt" }`: el pago se borra y su importe vuelve al `remainingBalance`; el `status` se recalcula | `404` |
 
 Campos del `POST`, con las reglas de `Validators.checkCardPayment` y `checkDebtPayment`:
 
@@ -486,8 +488,24 @@ Campos del `POST`, con las reglas de `Validators.checkCardPayment` y `checkDebtP
 | `note` | Opcional, hasta 140 caracteres. | `La nota puede tener hasta 140 caracteres` |
 
 - El pago sube la `version` de la tarjeta o deuda, así que un `PUT` con la versión anterior responde `409 VERSION_CONFLICT` (HU-36).
-- Un pago no se edita ni se borra desde `/api/movements` (§3.12). Cómo anularlo y devolver el saldo se define en [#211](https://github.com/JanettheMillan/KoPay/issues/211).
+- Un pago no se edita ni se borra desde `/api/movements` (§3.12). Para anularlo y devolver el saldo se usa `DELETE /api/cards/:id/payments/:paymentId` o `DELETE /api/debts/:id/payments/:paymentId` (§3.16.1).
 - Al borrar la tarjeta o deuda, sus pagos siguen en `/api/movements` con `cardId` o `debtId` en `null` (§3.14).
+
+#### 3.16.1 Anulación de un pago (HU-16, HU-20, HU-21, D-10, #211)
+
+La anulación es la operación inversa de registrar un pago: borra el movimiento `type: "payment"` y devuelve su importe al saldo en **una sola transacción**. La decisión se define en [#211](https://github.com/JanettheMillan/KoPay/issues/211) y se implementa en una tarjeta de seguimiento; la app ya anula pagos locales (D-10) y avisa cuando el pago está guardado en la cuenta.
+
+Reglas:
+
+- Mismas reglas de sesión y dueño que §3.14. Sin sesión `401`; una cuenta `accountant` `403`; una tarjeta, deuda o pago de otra cuenta, o que no existe, responde `404 NOT_FOUND` con la misma respuesta.
+- El pago debe existir, ser `type: "payment"` y estar ligado a **esa** tarjeta o deuda. Un `paymentId` que no es un pago, o que pertenece a otra tarjeta o deuda, responde `404`. Un pago cuyo origen se borró (`cardId` o `debtId` en `null`, §3.14 y §3.15) no se anula por esta ruta.
+- El importe que se devuelve es el valor absoluto del pago, comparado en centavos como al registrarlo (D-06). La tarjeta recupera `usedBalance`; la deuda recupera `remainingBalance` y, si vuelve a ser mayor que cero, pasa de `"paid"` a `"pending"` (HU-21).
+- La operación es atómica: si falla el borrado del movimiento o la devolución del saldo, no cambia nada. Si dos anulaciones del mismo pago llegan a la vez, una responde `200` y la otra `404`.
+- La `version` de la tarjeta o deuda sube en 1, igual que al registrar un pago; un `PUT` posterior con la versión anterior responde `409 VERSION_CONFLICT` (§3.14 y §3.15).
+- El pago deja de aparecer en `GET /api/cards/:id/payments`, `GET /api/debts/:id/payments`, `GET /api/movements` y `GET /api/upcoming`; el saldo y los próximos vencimientos se recalculan con lo que queda.
+- **Sin conexión:** la anulación se hace en línea y no se encola. Sin red, la app muestra un error y no cambia el teléfono; al recuperar la conexión se reintenta o se resincroniza con `GET`. Un pago que todavía no se subió a la API se anula localmente, como en D-10.
+- Reintentar un `DELETE` que ya se aplicó responde `404`; la app lo interpreta como "ya está anulado" y resincroniza, sin descontar ni devolver dos veces.
+- La app no borra ni edita un pago desde `/api/movements` (§3.12); para anularlo usa solo esta ruta.
 
 ### 3.17 `GET /api/upcoming` · Próximos vencimientos (HU-18, HU-23, S5-05)
 
@@ -535,6 +553,7 @@ Mismas reglas de sesión y dueño que §3.14. Devuelve `200 { "upcoming": [ … 
 | `GET`, `POST /api/cards` y `GET`, `PUT`, `DELETE /api/cards/:id` | Sí, `user` | S5-04 | `200`/`201 { card(s) }` con `available`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
 | `GET`, `POST /api/debts` y `GET`, `PUT`, `DELETE /api/debts/:id` | Sí, `user` | S5-04 | `200`/`201 { debt(s) }` con `status`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
 | `GET`, `POST /api/cards/:id/payments` y `/api/debts/:id/payments` | Sí, `user` | S5-05 | `200 { payments }`; `201 { payment, card }` o `{ payment, debt }` | `VALIDATION_FAILED`, `NOT_FOUND`, `FORBIDDEN` |
+| `DELETE /api/cards/:id/payments/:paymentId` y `/api/debts/:id/payments/:paymentId` | Sí, `user` | #211 (por implementar) | `200 { card }` o `{ debt }` con el saldo devuelto y la `version` aumentada | `NOT_FOUND`, `FORBIDDEN` |
 | `GET /api/upcoming` `?today=AAAA-MM-DD` | Sí, `user` | S5-05 | `200 { upcoming }` | `VALIDATION_FAILED`, `FORBIDDEN` |
 | `GET /api/exchange-rates` | Sí, cualquier rol | S5-06 | `200 { base, quote, rate, date, source }` | `UNAVAILABLE` |
 
