@@ -179,7 +179,7 @@ Cada tarjeta que agregue una tabla sube `DatabaseHelper.version` y añade su pas
 **Pendientes del esquema para el Sprint 2:**
 - `expensesForMonth` todavía cuenta los pagos como gastos. S2-12 y S2-15 deben separarlos con `Movement.isPayment`.
 
-**Anular pagos (D-10):** un pago se anula desde el detalle de su tarjeta o deuda y eso sí restaura el saldo en la misma transacción ([#207](https://github.com/JanettheMillan/KoPay/issues/207)). Borrarlo o editarlo desde Movimientos no restaura el saldo, por eso la hoja de movimiento no ofrece Eliminar para un pago. Cómo anular un pago en la API queda pendiente de definir ([#211](https://github.com/JanettheMillan/KoPay/issues/211)).
+**Anular pagos (D-10):** un pago se anula desde el detalle de su tarjeta o deuda y eso sí restaura el saldo en la misma transacción ([#207](https://github.com/JanettheMillan/KoPay/issues/207)). Borrarlo o editarlo desde Movimientos no restaura el saldo, por eso la hoja de movimiento no ofrece Eliminar para un pago. Cómo anular un pago en la API está definido en el contrato §3.16.1 ([#211](https://github.com/JanettheMillan/KoPay/issues/211)); falta implementarlo.
 
 ## 6. Arquitectura objetivo: vista de usuario y vista de contador
 
