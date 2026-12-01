@@ -17,6 +17,20 @@ Este directorio reúne el alcance, diseño, planificación, historias, pruebas y
 10. [Reglas de roles y consentimiento del contador](reglas-roles-contador.md): quién autoriza, qué ve el contador y cómo se revoca (S3-14).
 11. [Guía de la API](../backend/README.md): cómo iniciar la API Node.js en local, comprobar que responde y el contrato de `GET /api/health` (S3-03).
 
+## Gestión y cierre del proyecto
+
+Para revisar el análisis y la gestión del software:
+
+12. [Matriz de trazabilidad](matriz-trazabilidad.md): cada una de las 42 historias con sus tarjetas, PRs, pruebas y estado.
+13. [Requisitos no funcionales](requisitos-no-funcionales.md): seguridad, confiabilidad, rendimiento, usabilidad y mantenibilidad, con dónde se implementan y cómo se comprueban.
+14. [Gestión de riesgos](gestion-riesgos.md): registro de riesgos con probabilidad, impacto, respuesta y lo que pasó.
+15. [Métricas del proyecto](metricas-del-proyecto.md): avance por sprint, ritmo semanal, defectos y participación, con datos de GitHub.
+16. [Control de cambios](control-de-cambios.md): cambios aprobados, descartados y pendientes conocidos.
+17. [Retrospectiva](retrospectiva-final.md): lo que dicen los datos y la opinión de cada integrante.
+18. Trazabilidad y revisiones por sprint: [Sprint 1](trazabilidad-sprint-1.md), [Sprint 2](trazabilidad-sprint-2.md), [S3-15](revision-integracion-s3-15.md), [Sprint 4](trazabilidad-sprint-4.md), [S4-13](revision-seguridad-s4-13.md) y [S4-14](revision-contrato-s4-14.md).
+19. Pruebas de QA: [S4-16](pruebas-s4-16.md), [S4-17](pruebas-s4-17.md), [S4-18](pruebas-s4-18.md), [S5-13](regresion-s5-13.md), [S5-14](pruebas-s5-14.md) y [S5-20](pruebas-s5-20.md).
+20. [Evidencias por tarjeta](evidencias-por-tarjeta.md), [registro del APK](evidencias/s5-16/registro-instalacion.md) y [guion de la demo](guion-demo.md).
+
 ## Destino de entrega indicado por el equipo
 
 - Repositorio: [JanettheMillan/KoPay](https://github.com/JanettheMillan/KoPay).
