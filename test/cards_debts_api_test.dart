@@ -3,7 +3,8 @@
 //
 // Sin red: MockClient responde como /api/cards y /api/debts (contrato
 // §3.14 y §3.15). El plan de pruebas no tiene casos de estos clientes;
-// CDA-01 a CDA-07 son pruebas nuevas, anotadas en el PR.
+// CDA-01 a CDA-07 son pruebas nuevas, anotadas en el PR de S5-10. CDA-08 a
+// CDA-10 son de los pagos (§3.16, S5-11).
 
 import 'dart:convert';
 
@@ -12,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kopay/models/card_model.dart';
 import 'package:kopay/models/debt_model.dart';
+import 'package:kopay/models/movement_model.dart';
 import 'package:kopay/services/auth_api.dart';
 import 'package:kopay/services/cards_api.dart';
 import 'package:kopay/services/debts_api.dart';
@@ -228,5 +230,114 @@ void main() {
     final (client, _) = _answering(_json(200, {'debts': 'nada'}));
     final rara = HttpDebtsApi(client: client, baseUrl: _base);
     await expectLater(rara.list('tok'), throwsA(isA<NetworkException>()));
+  });
+
+  Map<String, Object?> apiPayment({String? cardId, String? debtId}) => {
+    'id': 'b1c2',
+    'amount': -500.5,
+    'description': 'Pago Oro',
+    'category': 'Pago',
+    'date': '2026-12-01T00:00:00.000Z',
+    'note': 'nov',
+    'type': 'payment',
+    'cardId': cardId,
+    'debtId': debtId,
+    'version': 1,
+    'createdAt': '2026-12-01T18:30:00.000Z',
+    'updatedAt': '2026-12-01T18:30:00.000Z',
+  };
+
+  test('CDA-08 · HU-16 · pay manda monto positivo, fecha AAAA-MM-DD y nota, '
+      'y lee el pago y la tarjeta con su saldo nuevo', () async {
+    final (client, requests) = _answering(
+      _json(201, {
+        'payment': apiPayment(cardId: 'd5e6'),
+        'card': _apiCard(version: 2, used: 4000),
+      }),
+    );
+    final api = HttpCardsApi(client: client, baseUrl: _base);
+
+    final saved = await api.pay(
+      'tok',
+      'd5e6',
+      amount: 500.5,
+      date: DateTime(2026, 12, 1, 23, 50),
+      note: 'nov',
+    );
+
+    expect(requests.single.method, 'POST');
+    expect(requests.single.url.path, '/api/cards/d5e6/payments');
+    expect(jsonDecode(requests.single.body), {
+      'amount': 500.5,
+      'date': '2026-12-01',
+      'note': 'nov',
+    });
+    expect(saved.payment.remoteId, 'b1c2');
+    expect(saved.payment.movement.amount, -500.5);
+    expect(saved.payment.movement.type, MovementType.payment);
+    expect(saved.payment.movement.date, DateTime(2026, 12, 1));
+    expect(saved.card.card.usedBalance, 4000);
+    expect(saved.card.version, 2);
+  });
+
+  test(
+    'CDA-09 · HU-20 · HU-21 · el pago de una deuda trae la deuda pagada',
+    () async {
+      final (client, requests) = _answering(
+        _json(201, {
+          'payment': apiPayment(debtId: 'e7f8'),
+          'debt': _apiDebt(version: 4, remaining: 0, status: 'paid'),
+        }),
+      );
+      final api = HttpDebtsApi(client: client, baseUrl: _base);
+
+      final saved = await api.pay(
+        'tok',
+        'e7f8',
+        amount: 500.5,
+        date: DateTime(2026, 12, 1),
+      );
+
+      expect(requests.single.url.path, '/api/debts/e7f8/payments');
+      expect(saved.debt.debt.status, DebtStatus.paid);
+      expect(saved.debt.version, 4);
+    },
+  );
+
+  test('CDA-10 · HU-16 · payments lee el historial; un pago mayor que el saldo '
+      'llega como 400 con su mensaje', () async {
+    final (client, requests) = _answering(
+      _json(200, {
+        'payments': [apiPayment(cardId: 'd5e6')],
+      }),
+    );
+    final pagos = await HttpCardsApi(
+      client: client,
+      baseUrl: _base,
+    ).payments('tok', 'd5e6');
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/cards/d5e6/payments');
+    expect(pagos.single.movement.note, 'nov');
+
+    final (bad, _) = _answering(
+      _json(400, {
+        'error': 'Revisa los datos marcados',
+        'code': 'VALIDATION_FAILED',
+        'fields': {'amount': 'El pago no puede ser mayor que el saldo usado'},
+      }),
+    );
+    await expectLater(
+      HttpCardsApi(
+        client: bad,
+        baseUrl: _base,
+      ).pay('tok', 'd5e6', amount: 99999, date: DateTime(2026, 12, 1)),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.displayMessage,
+          'mensaje',
+          'El pago no puede ser mayor que el saldo usado',
+        ),
+      ),
+    );
   });
 }

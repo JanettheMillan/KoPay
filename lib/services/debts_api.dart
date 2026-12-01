@@ -2,6 +2,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/debt_model.dart';
 import 'api_http.dart';
+import 'movements_api.dart';
 
 /// Deuda como la guarda la API: su `id` en el servidor (UUID), la
 /// `version` (HU-36) y los datos, sin `id` local.
@@ -27,6 +28,21 @@ abstract class DebtsApi {
 
   /// Borra la deuda. Sus pagos quedan sin deuda (S2-15).
   Future<void> delete(String accessToken, String remoteId);
+
+  /// Pagos de la deuda [remoteId], del más reciente al más antiguo
+  /// (`GET /api/debts/:id/payments`, §3.16, S5-11).
+  Future<List<RemoteMovement>> payments(String accessToken, String remoteId);
+
+  /// Registra un pago (`POST /api/debts/:id/payments`, §3.16, S5-11). El
+  /// pago y el descuento del saldo ocurren en una sola transacción de la
+  /// API, que responde los dos.
+  Future<({RemoteMovement payment, RemoteDebt debt})> pay(
+    String accessToken,
+    String remoteId, {
+    required double amount,
+    required DateTime date,
+    String? note,
+  });
 }
 
 /// [DebtsApi] por HTTP, con el envío común de [ApiHttp].
@@ -82,6 +98,47 @@ class HttpDebtsApi implements DebtsApi {
       'DELETE',
       '/api/debts/${Uri.encodeComponent(remoteId)}',
       token: accessToken,
+    );
+  }
+
+  @override
+  Future<List<RemoteMovement>> payments(
+    String accessToken,
+    String remoteId,
+  ) async {
+    final body = await _http.send(
+      'GET',
+      '/api/debts/${Uri.encodeComponent(remoteId)}/payments',
+      token: accessToken,
+    );
+    return ApiHttp.parse(
+      () => (body['payments'] as List)
+          .map((p) => HttpMovementsApi.fromApi(p as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  @override
+  Future<({RemoteMovement payment, RemoteDebt debt})> pay(
+    String accessToken,
+    String remoteId, {
+    required double amount,
+    required DateTime date,
+    String? note,
+  }) async {
+    final body = await _http.send(
+      'POST',
+      '/api/debts/${Uri.encodeComponent(remoteId)}/payments',
+      token: accessToken,
+      body: {'amount': amount, 'date': _day(date), 'note': note},
+    );
+    return ApiHttp.parse(
+      () => (
+        payment: HttpMovementsApi.fromApi(
+          body['payment'] as Map<String, dynamic>,
+        ),
+        debt: fromApi(body['debt'] as Map<String, dynamic>),
+      ),
     );
   }
 

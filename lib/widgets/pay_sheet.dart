@@ -279,6 +279,9 @@ Future<void> cancelPayment(
     await onCancel(payment.id!);
     await movements?.load();
     messenger.showSnackBar(SnackBar(content: Text(s.paymentCanceled)));
+  } on ValidationException catch (e) {
+    // Por ejemplo, un pago guardado en la cuenta (S5-11, #211).
+    messenger.showSnackBar(SnackBar(content: Text(e.message)));
   } catch (e) {
     messenger.showSnackBar(
       SnackBar(content: Text(errorMessage(e, s.cancelPaymentError))),

@@ -7,6 +7,7 @@ import '../models/card_model.dart';
 import '../models/movement_model.dart';
 import '../services/auth_api.dart';
 import '../services/cards_api.dart';
+import '../services/movements_api.dart';
 import '../utils/validators.dart';
 import 'session_provider.dart';
 
@@ -26,20 +27,38 @@ import 'session_provider.dart';
 ///   (HU-34).
 /// - Sin red la lista sigue mostrando la copia ([offline]) y guardar lanza
 ///   [NetworkException].
-/// - Un pago o su anulación cambia el saldo usado: primero se guarda el
-///   saldo nuevo en la API (con su `version`) y después el pago en el
-///   teléfono, así un pago sin red no deja los saldos desfasados. Registrar
-///   el pago mismo en la API es de S5-11 (§3.16).
+/// - Los pagos (S5-11, HU-16) se registran con
+///   `POST /api/cards/:id/payments` (§3.16): el pago y el descuento del
+///   saldo quedan en una sola transacción de la API, y el teléfono guarda
+///   lo que respondió. Al sincronizar se leen los pagos de cada tarjeta,
+///   así otro teléfono ve el mismo historial y el mismo saldo.
+/// - Una tarjeta que solo estaba en el teléfono se sube con el saldo que
+///   tenía antes de sus pagos, y después se registran esos pagos: la API
+///   queda con el historial y el mismo saldo.
+/// - Anular un pago de una tarjeta de la cuenta todavía no se puede: la
+///   API no tiene cómo hacerlo (#211). Lanza [ValidationException] con
+///   [cancelUnavailable].
 ///
 /// Los errores de la API llegan como [ApiException] o [NetworkException]
 /// para que la pantalla muestre su mensaje.
 class CardProvider extends ChangeNotifier {
-  CardProvider({DatabaseHelper? database, CardsApi? api})
-    : _db = database ?? DatabaseHelper.instance,
-      _api = api;
+  CardProvider({
+    DatabaseHelper? database,
+    CardsApi? api,
+    this.onPaymentsChanged,
+  }) : _db = database ?? DatabaseHelper.instance,
+       _api = api;
 
   final DatabaseHelper _db;
   final CardsApi? _api;
+
+  /// Se llama cuando la sincronización cambió los pagos guardados, para
+  /// que Movimientos e Inicio los vuelvan a leer (S5-11).
+  final VoidCallback? onPaymentsChanged;
+
+  /// Mensaje al anular un pago que ya está en la API (#211).
+  static const String cancelUnavailable =
+      'Todavía no se puede anular un pago guardado en tu cuenta.';
 
   List<CardModel> _cards = const [];
   bool _isLoading = false;
@@ -127,9 +146,17 @@ class CardProvider extends ChangeNotifier {
       for (final local in await _db.getLocalOnlyCards()) {
         // Se cambió de cuenta a media subida: sincronizar la nueva.
         if (account != _accountId) return await _sync();
+        // Con el saldo de antes de sus pagos; los pagos se registran abajo
+        // y lo dejan igual que en el teléfono (S5-11).
+        final paid = (await _db.getLocalOnlyCardPayments(
+          local.id!,
+        )).fold(0, (sum, p) => sum + _cents(p.absAmount));
+        final before = local.copyWith(
+          usedBalance: (_cents(local.usedBalance) + paid) / 100,
+        );
         final RemoteCard created;
         try {
-          created = await _authorized((t) => _api!.create(t, local));
+          created = await _authorized((t) => _api!.create(t, before));
         } on ApiException catch (e) {
           // 400: una tarjeta vieja que no cumple las reglas de la API se
           // queda en el teléfono y se borra al cerrar sesión (S5-19).
@@ -145,10 +172,22 @@ class CardProvider extends ChangeNotifier {
           version: created.version,
         );
       }
+      await _uploadLocalPayments(account);
       final remote = await _authorized(_api!.list);
       // La sesión cambió mientras se leía: no mezclar cuentas.
       if (account != _accountId) return await _sync();
       await _db.mergeRemoteCards(remote);
+      // Pagos de cada tarjeta de la cuenta (S5-11).
+      for (final card in await _db.getCards()) {
+        final link = await _db.getCardRemote(card.id!);
+        if (link == null) continue;
+        final payments = await _authorized(
+          (t) => _api.payments(t, link.remoteId),
+        );
+        if (account != _accountId) return await _sync();
+        await _db.mergeRemoteCardPayments(card.id!, payments);
+      }
+      onPaymentsChanged?.call();
       _offline = false;
     } on NetworkException {
       _offline = true;
@@ -157,6 +196,40 @@ class CardProvider extends ChangeNotifier {
       if (e.status != 401) _offline = true;
     }
     await _reload();
+  }
+
+  /// Registra en la API los pagos que solo están en el teléfono de las
+  /// tarjetas de la cuenta, del más antiguo al más reciente. Uno que la API
+  /// rechaza (`400`) se queda en el teléfono.
+  Future<void> _uploadLocalPayments(String? account) async {
+    for (final card in await _db.getCards()) {
+      final link = await _db.getCardRemote(card.id!);
+      if (link == null) continue;
+      for (final p in await _db.getLocalOnlyCardPayments(card.id!)) {
+        if (account != _accountId) return;
+        final ({RemoteMovement payment, RemoteCard card}) saved;
+        try {
+          saved = await _authorized(
+            (t) => _api!.pay(
+              t,
+              link.remoteId,
+              amount: p.absAmount,
+              date: p.date,
+              note: p.note,
+            ),
+          );
+        } on ApiException catch (e) {
+          if (e.status == 400) continue;
+          rethrow;
+        }
+        await _db.saveRemoteCardPayment(
+          card.id!,
+          payment: saved.payment,
+          card: saved.card,
+          localId: p.id,
+        );
+      }
+    }
   }
 
   /// Guarda una tarjeta nueva y la devuelve con su `id`.
@@ -247,10 +320,30 @@ class CardProvider extends ChangeNotifier {
       await _reload();
       return payment;
     }
-    final after = card.copyWith(
-      usedBalance: (_cents(card.usedBalance) - _cents(amount)) / 100,
+    // Con sesión: la API registra el pago y descuenta el saldo (§3.16).
+    final ({RemoteMovement payment, RemoteCard card}) saved;
+    try {
+      saved = await _authorized(
+        (t) => _api!.pay(
+          t,
+          link.remoteId,
+          amount: amount,
+          date: date ?? DateTime.now(),
+          note: note,
+        ),
+      );
+    } on ApiException catch (e) {
+      // La tarjeta se borró o cambió en otro dispositivo.
+      if (e.status == 404 || e.status == 400) await sync();
+      rethrow;
+    }
+    final payment = await _db.saveRemoteCardPayment(
+      cardId,
+      payment: saved.payment,
+      card: saved.card,
     );
-    return _pushThen(after, link, save);
+    await _reload();
+    return payment;
   }
 
   /// Anula el pago [paymentId] de la tarjeta (D-10).
@@ -263,25 +356,18 @@ class CardProvider extends ChangeNotifier {
   /// Lanza [ArgumentError] si el pago no existe o ya no está ligado a su
   /// tarjeta. En ese caso no cambia nada.
   Future<void> cancelPayment(int paymentId) async {
-    if (!isRemote) {
-      await _db.cancelPayment(paymentId);
-      await _reload();
-      return;
+    if (isRemote) {
+      final payment = await _db.getMovement(paymentId);
+      final cardId = payment?.cardId;
+      // La API todavía no puede anular un pago (#211): anularlo solo aquí
+      // dejaría el teléfono y la cuenta con saldos distintos.
+      if (await _db.isRemotePayment(paymentId) ||
+          (cardId != null && await _link(cardId) != null)) {
+        throw const ValidationException(cancelUnavailable);
+      }
     }
-    final payment = await _db.getMovement(paymentId);
-    final cardId = payment?.isPayment == true ? payment!.cardId : null;
-    final card = cardId == null ? null : await _db.getCard(cardId);
-    final link = card == null ? null : await _link(card.id);
-    if (link == null) {
-      await _db.cancelPayment(paymentId);
-      await _reload();
-      return;
-    }
-    final after = card!.copyWith(
-      usedBalance:
-          (_cents(card.usedBalance) + _cents(payment!.absAmount)) / 100,
-    );
-    await _pushThen(after, link, () => _db.cancelPayment(paymentId));
+    await _db.cancelPayment(paymentId);
+    await _reload();
   }
 
   /// Pagos registrados a la tarjeta [cardId], del más reciente al más

@@ -18,6 +18,7 @@ import 'package:kopay/screens/card_detail_screen.dart';
 import 'package:kopay/screens/debt_detail_screen.dart';
 import 'package:kopay/services/auth_api.dart';
 import 'package:kopay/utils/app_strings.dart';
+import 'package:kopay/utils/validators.dart';
 import 'package:kopay/widgets/cards_section.dart';
 import 'package:kopay/widgets/debts_section.dart';
 import 'package:provider/provider.dart';
@@ -82,7 +83,13 @@ class _Cards extends CardProvider {
   }) async => throw error!;
 
   @override
-  Future<List<Movement>> paymentsOf(int cardId) async => const [];
+  Future<List<Movement>> paymentsOf(int cardId) async => payments;
+
+  /// Pagos que muestra el detalle.
+  List<Movement> payments = const [];
+
+  @override
+  Future<void> cancelPayment(int paymentId) async => throw error!;
 }
 
 /// Deudas que responden como con sesión: [error] en cada cambio.
@@ -255,6 +262,29 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(cards.syncs, 1);
+  });
+
+  testWidgets('UIR-07 · HU-16 · anular un pago guardado en la cuenta '
+      'explica que todavía no se puede (S5-11, #211)', (tester) async {
+    cards
+      ..error = const ValidationException(CardProvider.cancelUnavailable)
+      ..payments = [
+        Movement(
+          id: 9,
+          amount: -500,
+          description: 'Pago Oro',
+          category: 'Pago',
+          date: DateTime(2026, 12, 1),
+          type: MovementType.payment,
+          cardId: 1,
+        ),
+      ];
+    await open(tester, const CardDetailScreen(cardId: 1));
+    await tapKey(tester, 'payment-cancel-0');
+    await tapKey(tester, 'cancel-payment-confirm');
+
+    expect(find.text(CardProvider.cancelUnavailable), findsOneWidget);
+    expect(find.byKey(const Key('payment-row-0')), findsOneWidget);
   });
 
   testWidgets('UIR-06 · HU-13 · con la API al día no hay aviso', (

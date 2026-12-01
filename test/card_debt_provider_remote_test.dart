@@ -4,7 +4,10 @@
 // SQLite real (sqflite_common_ffi) y APIs de tarjetas y deudas en memoria
 // que separan los datos por cuenta, como /api/cards y /api/debts. La
 // sesión es SessionProvider con FakeAuthApi. El plan de pruebas no tiene
-// casos de esto; RCD-01 a RCD-14 son pruebas nuevas, anotadas en el PR.
+// casos de esto; RCD-01 a RCD-14 son pruebas nuevas, anotadas en el PR de
+// S5-10. Desde S5-11 las APIs en memoria también registran pagos como
+// /api/cards/:id/payments (el pago y el saldo juntos), y RCD-06 a RCD-08
+// siguen esa regla.
 
 import 'dart:io';
 
@@ -12,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kopay/database/database_helper.dart';
 import 'package:kopay/models/card_model.dart';
 import 'package:kopay/models/debt_model.dart';
+import 'package:kopay/models/movement_model.dart';
 import 'package:kopay/providers/card_provider.dart';
 import 'package:kopay/providers/debt_provider.dart';
 import 'package:kopay/providers/session_provider.dart';
@@ -19,6 +23,7 @@ import 'package:kopay/services/auth_api.dart';
 import 'package:kopay/services/cards_api.dart';
 import 'package:kopay/services/debts_api.dart';
 import 'package:kopay/services/fake_auth_api.dart';
+import 'package:kopay/services/movements_api.dart';
 import 'package:kopay/services/session_store.dart';
 import 'package:kopay/utils/validators.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -85,6 +90,59 @@ class _Store<T> {
 
   Future<void> delete(String token, String id) async {
     if ((await account(token)).remove(id) == null) throw _notFound;
+    payments.remove(id);
+  }
+
+  /// Pagos por `id` del dueño, del más reciente al más antiguo (§3.16).
+  final Map<String, List<RemoteMovement>> payments = {};
+  int _nextPayment = 0;
+
+  /// Registra un pago como la API: descuenta [balance] del dueño, sube su
+  /// versión y guarda el pago, todo junto. Con un pago mayor que el saldo
+  /// responde 400 sin cambiar nada.
+  Future<(RemoteMovement, ({String remoteId, int version, T item}))> pay(
+    String token,
+    String id, {
+    required double amount,
+    required DateTime date,
+    required String? note,
+    required double Function(T) balance,
+    required T Function(T, double) withBalance,
+    required String name,
+    required String tooMuch,
+  }) async {
+    final store = await account(token);
+    final current = store[id];
+    if (current == null) throw _notFound;
+    final left = (balance(current.item) * 100).round() - (amount * 100).round();
+    if (left < 0) {
+      throw ApiException(
+        400,
+        ApiErrorCode.validationFailed,
+        'Revisa los datos marcados',
+        fields: {'amount': tooMuch},
+      );
+    }
+    final updated = store[id] = (
+      remoteId: id,
+      version: current.version + 1,
+      item: clean(withBalance(current.item, left / 100)),
+    );
+    final payment = (
+      // Ids únicos entre tarjetas y deudas, como los UUID de la API.
+      remoteId: '${prefix}p${++_nextPayment}',
+      version: 1,
+      movement: Movement(
+        amount: -amount,
+        description: 'Pago $name',
+        category: 'Pago',
+        date: date,
+        note: note,
+        type: MovementType.payment,
+      ),
+    );
+    payments.putIfAbsent(id, () => []).insert(0, payment);
+    return (payment, updated);
   }
 }
 
@@ -135,6 +193,35 @@ class _FakeCardsApi implements CardsApi {
 
   @override
   Future<void> delete(String t, String id) => store.delete(t, id);
+
+  @override
+  Future<List<RemoteMovement>> payments(String t, String id) async {
+    if (!(await store.account(t)).containsKey(id)) throw _notFound;
+    return store.payments[id] ?? [];
+  }
+
+  @override
+  Future<({RemoteMovement payment, RemoteCard card})> pay(
+    String t,
+    String id, {
+    required double amount,
+    required DateTime date,
+    String? note,
+  }) async {
+    final name = (await store.account(t))[id]?.item.name ?? '';
+    final (payment, card) = await store.pay(
+      t,
+      id,
+      amount: amount,
+      date: date,
+      note: note,
+      balance: (c) => c.usedBalance,
+      withBalance: (c, b) => c.copyWith(usedBalance: b),
+      name: name,
+      tooMuch: 'El pago no puede ser mayor que el saldo usado',
+    );
+    return (payment: payment, card: _r(card));
+  }
 }
 
 class _FakeDebtsApi implements DebtsApi {
@@ -176,6 +263,35 @@ class _FakeDebtsApi implements DebtsApi {
 
   @override
   Future<void> delete(String t, String id) => store.delete(t, id);
+
+  @override
+  Future<List<RemoteMovement>> payments(String t, String id) async {
+    if (!(await store.account(t)).containsKey(id)) throw _notFound;
+    return store.payments[id] ?? [];
+  }
+
+  @override
+  Future<({RemoteMovement payment, RemoteDebt debt})> pay(
+    String t,
+    String id, {
+    required double amount,
+    required DateTime date,
+    String? note,
+  }) async {
+    final name = (await store.account(t))[id]?.item.name ?? '';
+    final (payment, debt) = await store.pay(
+      t,
+      id,
+      amount: amount,
+      date: date,
+      note: note,
+      balance: (d) => d.remainingBalance,
+      withBalance: (d, b) => d.copyWith(remainingBalance: b),
+      name: name,
+      tooMuch: 'El pago no puede ser mayor que el saldo restante',
+    );
+    return (payment: payment, debt: _r(debt));
+  }
 }
 
 void main() {
@@ -347,26 +463,41 @@ void main() {
     final remote = cardsApi.store.of('ana@mail.com').values.single;
     expect(remote.item.usedBalance, 1499.9);
     expect(remote.version, 2);
+    // S5-11: el pago quedó en la API, no solo en el teléfono.
+    expect(
+      cardsApi.store.payments[remote.remoteId]!.single.movement.amount,
+      -500.10,
+    );
     await cards.sync();
     expect(cards.byId(saved.id!)!.usedBalance, 1499.9);
     expect((await cards.paymentsOf(saved.id!)).single.id, pago.id);
   });
 
-  test(
-    'RCD-07 · HU-16 · HU-06 · anular el pago devuelve el saldo en la API',
-    () async {
-      await entrar('ana@mail.com');
-      final saved = await cards.add(tarjeta('Oro'));
-      final pago = await cards.pay(saved.id!, 500);
+  // S5-11: la API todavía no puede anular un pago (#211). Antes (S5-10) se
+  // devolvía el saldo con PUT y el pago se borraba solo en el teléfono.
+  test('RCD-07 · HU-16 · HU-06 · anular un pago guardado en la cuenta '
+      'avisa que todavía no se puede y no cambia nada', () async {
+    await entrar('ana@mail.com');
+    final saved = await cards.add(tarjeta('Oro'));
+    final pago = await cards.pay(saved.id!, 500);
 
-      await cards.cancelPayment(pago.id!);
+    await expectLater(
+      cards.cancelPayment(pago.id!),
+      throwsA(
+        isA<ValidationException>().having(
+          (e) => e.message,
+          'message',
+          CardProvider.cancelUnavailable,
+        ),
+      ),
+    );
 
-      final remote = cardsApi.store.of('ana@mail.com').values.single;
-      expect(remote.item.usedBalance, 2000);
-      expect(cards.byId(saved.id!)!.usedBalance, 2000);
-      expect(await cards.paymentsOf(saved.id!), isEmpty);
-    },
-  );
+    final remote = cardsApi.store.of('ana@mail.com').values.single;
+    expect(remote.item.usedBalance, 1500);
+    expect(cardsApi.store.payments[remote.remoteId], hasLength(1));
+    expect(cards.byId(saved.id!)!.usedBalance, 1500);
+    expect(await cards.paymentsOf(saved.id!), hasLength(1));
+  });
 
   test('RCD-08 · HU-20 · HU-21 · pagar toda la deuda la deja pagada en la '
       'API y en el teléfono', () async {
@@ -526,6 +657,163 @@ void main() {
     await db.markCardRejected(1);
     expect(await base.query('upload_rejected'), hasLength(2));
   });
+
+  // ── S5-11 · Pagos con la API ──────────────────────────────────
+
+  /// Segundo teléfono con la misma cuenta y su propia base.
+  Future<(CardProvider, DebtProvider, DatabaseHelper)> otroTelefono(
+    String email,
+  ) async {
+    final db2 = DatabaseHelper.withFactory(
+      databaseFactoryFfi,
+      '${tempDir.path}/otro.db',
+    );
+    final s2 = SessionProvider(api: auth, store: MemorySessionStore());
+    await s2.login(email: email, password: 'kopay2026');
+    final c2 = CardProvider(database: db2, api: cardsApi);
+    final d2 = DebtProvider(database: db2, api: debtsApi);
+    c2.bindSession(s2);
+    d2.bindSession(s2);
+    await Future<void>.delayed(Duration.zero);
+    await c2.whenIdle();
+    await d2.whenIdle();
+    addTearDown(() async {
+      c2.dispose();
+      d2.dispose();
+      await db2.close();
+    });
+    return (c2, d2, db2);
+  }
+
+  test('PAG-01 · HU-16 · otro teléfono con la misma cuenta ve el pago y el '
+      'mismo saldo', () async {
+    await entrar('ana@mail.com');
+    final oro = await cards.add(tarjeta('Oro'));
+    await cards.pay(oro.id!, 750.25, date: DateTime(2026, 12, 1), note: 'nov');
+
+    final (c2, _, db2) = await otroTelefono('ana@mail.com');
+
+    final copia = c2.cards.single;
+    expect(copia.usedBalance, 1249.75);
+    final pagos = await c2.paymentsOf(copia.id!);
+    expect(pagos.single.amount, -750.25);
+    expect(pagos.single.note, 'nov');
+    expect(pagos.single.isPayment, isTrue);
+    expect(pagos.single.date, DateTime(2026, 12, 1));
+    // El pago también está en Movimientos del otro teléfono.
+    expect((await db2.getMovements()).single.cardId, copia.id);
+  });
+
+  test('PAG-02 · HU-16 · HU-20 · lo que se pagó sin sesión se sube con su '
+      'historial y la API queda con el mismo saldo', () async {
+    final oro = await cards.add(tarjeta('Oro'));
+    await cards.pay(oro.id!, 300, date: DateTime(2026, 11, 20));
+    await cards.pay(oro.id!, 200, date: DateTime(2026, 11, 25));
+    final auto = await debts.add(deuda('Auto', remaining: 3000));
+    await debts.pay(auto.id!, 1000, date: DateTime(2026, 11, 28));
+
+    await entrar('ana@mail.com');
+
+    final card = cardsApi.store.of('ana@mail.com').values.single;
+    expect(card.item.usedBalance, 1500);
+    expect(
+      cardsApi.store.payments[card.remoteId]!.map((p) => p.movement.amount),
+      [-200, -300],
+    );
+    final debt = debtsApi.store.of('ana@mail.com').values.single;
+    expect(debt.item.remainingBalance, 2000);
+    expect(debtsApi.store.payments[debt.remoteId], hasLength(1));
+    // En el teléfono no se duplican: son los mismos pagos, ya ligados.
+    expect(cards.byId(oro.id!)!.usedBalance, 1500);
+    expect(await cards.paymentsOf(oro.id!), hasLength(2));
+    expect(await db.getLocalOnlyCardPayments(oro.id!), isEmpty);
+    expect(await debts.paymentsOf(auto.id!), hasLength(1));
+  });
+
+  test('PAG-03 · HU-17 · si otro teléfono ya pagó, un pago mayor que el '
+      'saldo de la API muestra su mensaje y trae el saldo nuevo', () async {
+    await entrar('ana@mail.com');
+    final oro = await cards.add(tarjeta('Oro'));
+    final (c2, _, _) = await otroTelefono('ana@mail.com');
+    await c2.pay(c2.cards.single.id!, 1500);
+
+    // Este teléfono todavía cree que el saldo es 2000.
+    await expectLater(
+      cards.pay(oro.id!, 1000),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.displayMessage,
+          'mensaje',
+          'El pago no puede ser mayor que el saldo usado',
+        ),
+      ),
+    );
+    expect(cards.byId(oro.id!)!.usedBalance, 500);
+    expect(await cards.paymentsOf(oro.id!), hasLength(1));
+  });
+
+  test('PAG-04 · HU-20 · HU-21 · la deuda que se liquidó en un teléfono '
+      'aparece pagada y con su pago en el otro', () async {
+    await entrar('ana@mail.com');
+    final auto = await debts.add(deuda('Auto', remaining: 1000));
+    await debts.pay(auto.id!, 1000);
+
+    final (_, d2, _) = await otroTelefono('ana@mail.com');
+
+    final copia = d2.debts.single;
+    expect(copia.isPaid, isTrue);
+    expect(copia.remainingBalance, 0);
+    expect((await d2.paymentsOf(copia.id!)).single.amount, -1000);
+  });
+
+  test('PAG-05 · HU-34 · al cerrar sesión se borran también los pagos de la '
+      'cuenta, y otra cuenta no los ve', () async {
+    await entrar('ana@mail.com');
+    final oro = await cards.add(tarjeta('Oro'));
+    await cards.pay(oro.id!, 500);
+    final auto = await debts.add(deuda('Auto'));
+    await debts.pay(auto.id!, 500);
+
+    await salir();
+    expect((await db.getMovements()).where((m) => m.isPayment), isEmpty);
+
+    await entrar('beto@mail.com');
+    expect(await db.getMovements(), isEmpty);
+  });
+
+  test('PAG-06 · HU-16 · al sincronizar avisa que cambiaron los pagos, para '
+      'que Movimientos los vuelva a leer', () async {
+    var avisos = 0;
+    final c3 = CardProvider(
+      database: db,
+      api: cardsApi,
+      onPaymentsChanged: () => avisos++,
+    );
+    addTearDown(c3.dispose);
+    await entrar('ana@mail.com');
+    c3.bindSession(session);
+    await Future<void>.delayed(Duration.zero);
+    await c3.whenIdle();
+    expect(avisos, 1);
+  });
+
+  test(
+    'PAG-07 · HU-16 · un pago sin red no se guarda en ningún lado',
+    () async {
+      await entrar('ana@mail.com');
+      final oro = await cards.add(tarjeta('Oro'));
+      cardsApi.store.failWith = const NetworkException();
+
+      await expectLater(
+        cards.pay(oro.id!, 500),
+        throwsA(isA<NetworkException>()),
+      );
+      expect(cards.byId(oro.id!)!.usedBalance, 2000);
+      expect(await cards.paymentsOf(oro.id!), isEmpty);
+      cardsApi.store.failWith = null;
+      expect(cardsApi.store.payments, isEmpty);
+    },
+  );
 }
 
 class _ContadorApi extends FakeAuthApi {
