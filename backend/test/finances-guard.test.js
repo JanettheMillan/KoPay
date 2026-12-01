@@ -44,9 +44,9 @@ function fakeMovements() {
   };
 }
 
-async function setup() {
+async function setup(registrars = {}) {
   const store = createMemoryStore();
-  const api = request(createApp({ store, financeRegistrars: { movements: fakeMovements() } }));
+  const api = request(createApp({ store, financeRegistrars: { movements: fakeMovements(), ...registrars } }));
   const cuentas = {};
   for (const [clave, email] of [['ana', 'ana@mail.com'], ['beto', 'beto@mail.com']]) {
     await api.post('/api/auth/register').send({ name: clave, email, password: CLAVE }).expect(201);
@@ -89,8 +89,9 @@ describe('Protección de las rutas financieras', () => {
   });
 
   test('FIN-03 · HU-34 · un recurso sin rutas todavía responde 404 a una cuenta user, no 500', async () => {
-    const { api, tokens } = await setup();
-    // movements (S5-01) e incomes (S5-02) ya tienen rutas; cards y debts llegan en S5-04.
+    // Los cuatro recursos ya tienen rutas (S5-01, S5-02, S5-04); se
+    // simula uno sin rutas con un registrador vacío.
+    const { api, tokens } = await setup({ cards: () => {}, debts: () => {} });
     for (const resource of ['cards', 'debts']) {
       const res = await api.get(`/api/${resource}`).set('Authorization', tokens.ana);
       expect(res.status).toBe(404);

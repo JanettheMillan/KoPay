@@ -167,7 +167,7 @@ Después de actualizar `develop`, corre `npm run migrate`: S4-02 agrega la migra
 2. Rol `user` (`rbac.ownFinances()`): una cuenta `accountant` recibe `403 FORBIDDEN`, porque el contador no tiene finanzas propias.
 3. `bindOwner` (`src/middleware/owner.js`): deja `req.ownerId` con el id de la sesión y borra cualquier `userId`, `user_id`, `ownerId` u `owner_id` del cuerpo y la consulta. El dueño **nunca** sale de la petición.
 
-Las rutas de cada recurso se agregan en S5-01 a S5-05 con `createApp({ financeRegistrars: { movements: (router) => { … } } })`. Para leer, editar o borrar un registro por id se usa `ensureOwned(row, req.ownerId)`: si no existe o es de otra cuenta responde `404 NOT_FOUND` "No encontramos ese registro", igual en los dos casos. Mientras un recurso no tenga rutas, una cuenta `user` recibe `404`.
+Las rutas de cada recurso se agregan en S5-01 a S5-05 con `createApp({ financeRegistrars: { movements: (router) => { … } } })`. Para leer, editar o borrar un registro por id se usa `ensureOwned(row, req.ownerId)`: si no existe o es de otra cuenta responde `404 NOT_FOUND` "No encontramos ese registro", igual en los dos casos. Si un recurso no tiene rutas registradas, una cuenta `user` recibe `404` (FIN-03). Desde S5-04 los cuatro ya tienen rutas.
 
 ### Movimientos (S5-01)
 
@@ -200,6 +200,25 @@ curl -s -X POST http://localhost:3000/api/incomes -H "Authorization: Bearer <acc
 ```
 
 Después de actualizar `develop`, corre `npm run migrate`: S5-02 agrega `006_incomes.sql`.
+
+### Tarjetas y deudas (S5-04)
+
+`/api/cards` y `/api/debts` siguen el mismo patrón que ingresos. El detalle está en las secciones 3.14 y 3.15 del contrato.
+
+- `GET /api/cards`, `GET /api/cards/:id`, `POST`, `PUT /:id` y `DELETE /:id`; lo mismo en `/api/debts`.
+- Cada tarjeta trae `available` (límite menos usado, mínimo 0), que se calcula y no se guarda.
+- Cada deuda trae `status`: la API lo pone en `paid` cuando el saldo restante es 0 y en `pending` si no. El que mande la app se ignora.
+- Borrar una tarjeta o deuda conserva sus pagos en movimientos, con `cardId` o `debtId` en `null`.
+- Los pagos y los próximos vencimientos llegan en S5-05.
+
+```bash
+curl -s -X POST http://localhost:3000/api/cards -H "Authorization: Bearer <accessToken>" \
+  -H "Content-Type: application/json" -d '{"name":"Oro","bank":"BBVA","creditLimit":20000,"usedBalance":4500,"cutDay":5,"paymentDay":25}'
+curl -s -X POST http://localhost:3000/api/debts -H "Authorization: Bearer <accessToken>" \
+  -H "Content-Type: application/json" -d '{"name":"Préstamo auto","monthlyPayment":3500,"remainingBalance":42000,"dueDate":"2026-12-10"}'
+```
+
+Después de actualizar `develop`, corre `npm run migrate`: S5-04 agrega `007_cards_debts.sql`.
 
 ### Consultas del contador (S5-03)
 

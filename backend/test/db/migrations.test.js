@@ -66,6 +66,7 @@ describe('DB-01 · Migración desde cero', () => {
       '004_session_refresh.sql',
       '005_movements.sql',
       '006_incomes.sql',
+      '007_cards_debts.sql',
     ]);
 
     const { rows } = await client.query(
@@ -74,6 +75,8 @@ describe('DB-01 · Migración desde cero', () => {
     );
     expect(rows.map((r) => r.table_name)).toEqual([
       'accountant_access',
+      'cards',
+      'debts',
       'incomes',
       'movements',
       'password_resets',
@@ -95,6 +98,7 @@ describe('DB-01 · Migración desde cero', () => {
       { version: '004' },
       { version: '005' },
       { version: '006' },
+      { version: '007' },
     ]);
   });
 });

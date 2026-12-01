@@ -150,6 +150,46 @@ function toIncome(row) {
 
 const INCOME_COLUMNS = 'id, user_id, name, amount, date, note, version, created_at, updated_at';
 
+/** Fila de `cards` con los nombres que usan los servicios (S5-04). */
+function toCard(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    bank: row.bank,
+    creditLimit: Number(row.credit_limit),
+    usedBalance: Number(row.used_balance),
+    cutDay: row.cut_day,
+    paymentDay: row.payment_day,
+    minimumPayment: Number(row.minimum_payment),
+    version: row.version,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+const CARD_COLUMNS =
+  'id, user_id, name, bank, credit_limit, used_balance, cut_day, payment_day, minimum_payment, version, created_at, updated_at';
+
+/** Fila de `debts` con los nombres que usan los servicios (S5-04). */
+function toDebt(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    monthlyPayment: Number(row.monthly_payment),
+    remainingBalance: Number(row.remaining_balance),
+    dueDate: row.due_date.toISOString(),
+    status: row.status,
+    version: row.version,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+const DEBT_COLUMNS =
+  'id, user_id, name, monthly_payment, remaining_balance, due_date, status, version, created_at, updated_at';
+
 const GRANT_COLUMNS = 'id, user_id, accountant_id, granted_at, revoked_at';
 
 /** Fila de `password_resets` con los nombres que usan los servicios. */
@@ -395,6 +435,126 @@ function createPgStore({ databaseUrl, PoolClass = Pool } = {}) {
     /** Borra el ingreso si es de `userId`. Devuelve `true` si lo borró. */
     async deleteIncome({ id, userId }) {
       const { rowCount } = await query('DELETE FROM incomes WHERE id = $1 AND user_id = $2', [id, userId]);
+      return rowCount === 1;
+    },
+
+    // ── Tarjetas (S5-04) ───────────────────────────────────────────
+
+    /** Guarda una tarjeta de `userId` y la devuelve con `id` y `version` 1. */
+    async createCard({ userId, name, bank, creditLimit, usedBalance, cutDay, paymentDay, minimumPayment }) {
+      const { rows } = await query(
+        `INSERT INTO cards (user_id, name, bank, credit_limit, used_balance, cut_day, payment_day, minimum_payment)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING ${CARD_COLUMNS}`,
+        [userId, name, bank, creditLimit.toFixed(2), usedBalance.toFixed(2), cutDay, paymentDay, minimumPayment.toFixed(2)],
+      );
+      return toCard(rows[0]);
+    },
+
+    /** Tarjeta con ese `id`, de cualquier cuenta, o `null`. El servicio revisa el dueño. */
+    async findCardById(id) {
+      try {
+        const { rows } = await query(`SELECT ${CARD_COLUMNS} FROM cards WHERE id = $1`, [id]);
+        return rows.length === 0 ? null : toCard(rows[0]);
+      } catch (err) {
+        if (err.code === INVALID_TEXT) return null;
+        throw err;
+      }
+    },
+
+    /** Tarjetas de `userId`, en el orden en que se registraron. */
+    async listCards({ userId }) {
+      const { rows } = await query(
+        `SELECT ${CARD_COLUMNS} FROM cards WHERE user_id = $1 ORDER BY created_at, id`,
+        [userId],
+      );
+      return rows.map(toCard);
+    },
+
+    /**
+     * Cambia la tarjeta solo si es de `userId` y sigue en
+     * `expectedVersion`; sube la versión. Devuelve `null` si no se cambió.
+     */
+    async updateCard({ id, userId, expectedVersion, name, bank, creditLimit, usedBalance, cutDay, paymentDay, minimumPayment }) {
+      const { rows } = await query(
+        `UPDATE cards
+         SET name = $4, bank = $5, credit_limit = $6, used_balance = $7,
+             cut_day = $8, payment_day = $9, minimum_payment = $10,
+             version = version + 1, updated_at = now()
+         WHERE id = $1 AND user_id = $2 AND version = $3
+         RETURNING ${CARD_COLUMNS}`,
+        [
+          id, userId, expectedVersion, name, bank, creditLimit.toFixed(2), usedBalance.toFixed(2),
+          cutDay, paymentDay, minimumPayment.toFixed(2),
+        ],
+      );
+      return rows.length === 0 ? null : toCard(rows[0]);
+    },
+
+    /**
+     * Borra la tarjeta si es de `userId`. Sus pagos siguen en `movements`
+     * con `card_id` en `NULL` (`ON DELETE SET NULL`, S2-15).
+     */
+    async deleteCard({ id, userId }) {
+      const { rowCount } = await query('DELETE FROM cards WHERE id = $1 AND user_id = $2', [id, userId]);
+      return rowCount === 1;
+    },
+
+    // ── Deudas (S5-04) ─────────────────────────────────────────────
+
+    /** Guarda una deuda de `userId` y la devuelve con `id` y `version` 1. */
+    async createDebt({ userId, name, monthlyPayment, remainingBalance, dueDate, status }) {
+      const { rows } = await query(
+        `INSERT INTO debts (user_id, name, monthly_payment, remaining_balance, due_date, status)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING ${DEBT_COLUMNS}`,
+        [userId, name, monthlyPayment.toFixed(2), remainingBalance.toFixed(2), dueDate.toISOString(), status],
+      );
+      return toDebt(rows[0]);
+    },
+
+    /** Deuda con ese `id`, de cualquier cuenta, o `null`. El servicio revisa el dueño. */
+    async findDebtById(id) {
+      try {
+        const { rows } = await query(`SELECT ${DEBT_COLUMNS} FROM debts WHERE id = $1`, [id]);
+        return rows.length === 0 ? null : toDebt(rows[0]);
+      } catch (err) {
+        if (err.code === INVALID_TEXT) return null;
+        throw err;
+      }
+    },
+
+    /** Deudas de `userId`, de la que vence antes a la que vence después. */
+    async listDebts({ userId }) {
+      const { rows } = await query(
+        `SELECT ${DEBT_COLUMNS} FROM debts WHERE user_id = $1 ORDER BY due_date, created_at, id`,
+        [userId],
+      );
+      return rows.map(toDebt);
+    },
+
+    /**
+     * Cambia la deuda solo si es de `userId` y sigue en
+     * `expectedVersion`; sube la versión. Devuelve `null` si no se cambió.
+     */
+    async updateDebt({ id, userId, expectedVersion, name, monthlyPayment, remainingBalance, dueDate, status }) {
+      const { rows } = await query(
+        `UPDATE debts
+         SET name = $4, monthly_payment = $5, remaining_balance = $6, due_date = $7, status = $8,
+             version = version + 1, updated_at = now()
+         WHERE id = $1 AND user_id = $2 AND version = $3
+         RETURNING ${DEBT_COLUMNS}`,
+        [
+          id, userId, expectedVersion, name, monthlyPayment.toFixed(2), remainingBalance.toFixed(2),
+          dueDate.toISOString(), status,
+        ],
+      );
+      return rows.length === 0 ? null : toDebt(rows[0]);
+    },
+
+    /** Borra la deuda si es de `userId`. Sus pagos siguen en `movements` sin liga (S2-15). */
+    async deleteDebt({ id, userId }) {
+      const { rowCount } = await query('DELETE FROM debts WHERE id = $1 AND user_id = $2', [id, userId]);
       return rowCount === 1;
     },
 
