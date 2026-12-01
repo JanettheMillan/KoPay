@@ -17,7 +17,9 @@ import 'screens/session_gate.dart';
 import 'screens/settings_screen.dart';
 import 'services/accountants_api.dart';
 import 'services/auth_api.dart';
+import 'services/cards_api.dart';
 import 'services/clients_api.dart';
+import 'services/debts_api.dart';
 import 'services/http_auth_api.dart';
 import 'services/incomes_api.dart';
 import 'services/movements_api.dart';
@@ -82,8 +84,16 @@ void main() {
           create: (_) => IncomeProvider(api: HttpIncomesApi())..load(),
           update: (_, session, incomes) => incomes!..bindSession(session),
         ),
-        ChangeNotifierProvider(create: (_) => CardProvider()..load()),
-        ChangeNotifierProvider(create: (_) => DebtProvider()..load()),
+        // Tarjetas y deudas: con sesión de usuario van a la API (S5-10);
+        // sin sesión, solo a SQLite.
+        ChangeNotifierProxyProvider<SessionProvider, CardProvider>(
+          create: (_) => CardProvider(api: HttpCardsApi())..load(),
+          update: (_, session, cards) => cards!..bindSession(session),
+        ),
+        ChangeNotifierProxyProvider<SessionProvider, DebtProvider>(
+          create: (_) => DebtProvider(api: HttpDebtsApi())..load(),
+          update: (_, session, debts) => debts!..bindSession(session),
+        ),
         ChangeNotifierProvider(create: (_) => CategoryProvider()..load()),
         ChangeNotifierProvider(create: (_) => SettingsProvider()..load()),
       ],

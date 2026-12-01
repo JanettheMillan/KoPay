@@ -8,6 +8,7 @@ import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
 import 'add_debt_sheet.dart';
+import 'offline_note.dart';
 
 /// Estado que se muestra de una deuda: pagada, vencida (pendiente con
 /// fecha anterior a [today]) o pendiente.
@@ -87,6 +88,12 @@ class DebtsSection extends StatelessWidget {
               ),
             ],
           ),
+          // Con sesión y sin red: la lista es la copia (S5-10).
+          if (provider.offline)
+            OfflineNote(
+              key: const Key('debts-offline'),
+              onRetry: provider.sync,
+            ),
           if (debts.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),

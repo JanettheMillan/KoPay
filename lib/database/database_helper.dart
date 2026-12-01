@@ -24,7 +24,8 @@ class DatabaseHelper {
   /// 5: relación con los movimientos de la API (S5-07).
   /// 6: relación con los ingresos de la API (S5-08).
   /// 7: registros que la API rechazó al subirlos (S5-19).
-  static const int version = 7;
+  /// 8: relación con las tarjetas y deudas de la API (S5-10).
+  static const int version = 8;
 
   static const String movementsTable = 'movements';
   static const String incomesTable = 'incomes';
@@ -38,7 +39,13 @@ class DatabaseHelper {
   /// Qué ingreso local corresponde a cuál de la API (S5-08).
   static const String incomeRemoteTable = 'income_remote';
 
-  /// Movimientos e ingresos locales que la API rechazó al subirlos (S5-19).
+  /// Qué tarjeta local corresponde a cuál de la API (S5-10).
+  static const String cardRemoteTable = 'card_remote';
+
+  /// Qué deuda local corresponde a cuál de la API (S5-10).
+  static const String debtRemoteTable = 'debt_remote';
+
+  /// Registros locales que la API rechazó al subirlos (S5-19, S5-10).
   static const String uploadRejectedTable = 'upload_rejected';
 
   /// Categoría con la que se guardan los pagos de tarjeta y de deuda.
@@ -143,6 +150,7 @@ class DatabaseHelper {
     _createMovementRemoteTable(batch);
     _createIncomeRemoteTable(batch);
     _createUploadRejectedTable(batch);
+    _createCardDebtRemoteTables(batch);
 
     await batch.commit(noResult: true);
   }
@@ -155,7 +163,12 @@ class DatabaseHelper {
     if (oldVersion < 4) _addPaymentColumns(batch);
     if (oldVersion < 5) _createMovementRemoteTable(batch);
     if (oldVersion < 6) _createIncomeRemoteTable(batch);
-    if (oldVersion < 7) _createUploadRejectedTable(batch);
+    if (oldVersion < 7) {
+      _createUploadRejectedTable(batch);
+    } else if (oldVersion < 8) {
+      _widenUploadRejected(batch);
+    }
+    if (oldVersion < 8) _createCardDebtRemoteTables(batch);
     await batch.commit(noResult: true);
   }
 
@@ -187,17 +200,51 @@ class DatabaseHelper {
   }
 
   /// Registros locales que la API rechazó con `400` al subirlos (S5-19):
-  /// `kind` es `movement` o `income`. Al cerrar sesión se borran solo
-  /// estos y la copia de la API; lo que no se subió por falta de red o
-  /// por un error del servidor se queda en el teléfono.
-  static void _createUploadRejectedTable(Batch batch) {
+  /// `kind` es `movement`, `income`, `card` o `debt` (los dos últimos
+  /// desde S5-10). Al cerrar sesión se borran solo estos y la copia de la
+  /// API; lo que no se subió por falta de red o por un error del servidor
+  /// se queda en el teléfono.
+  static void _createUploadRejectedTable(Batch batch, {String? name}) {
     batch.execute('''
-      CREATE TABLE $uploadRejectedTable (
-        kind TEXT NOT NULL CHECK (kind IN ('movement', 'income')),
+      CREATE TABLE ${name ?? uploadRejectedTable} (
+        kind TEXT NOT NULL
+          CHECK (kind IN ('movement', 'income', 'card', 'debt')),
         local_id INTEGER NOT NULL,
         PRIMARY KEY (kind, local_id)
       )
     ''');
+  }
+
+  /// Versión 7 → 8: SQLite no deja cambiar un `CHECK`, así que la tabla
+  /// se vuelve a crear con `card` y `debt`, conservando sus filas.
+  static void _widenUploadRejected(Batch batch) {
+    const tmp = '${uploadRejectedTable}_v8';
+    _createUploadRejectedTable(batch, name: tmp);
+    batch.execute(
+      'INSERT INTO $tmp (kind, local_id) '
+      'SELECT kind, local_id FROM $uploadRejectedTable',
+    );
+    batch.execute('DROP TABLE $uploadRejectedTable');
+    batch.execute('ALTER TABLE $tmp RENAME TO $uploadRejectedTable');
+  }
+
+  /// Relación entre una tarjeta o deuda local y la de la API (S5-10),
+  /// igual que [movementRemoteTable]. Sin fila aquí, solo existe en el
+  /// teléfono. El `id` local no cambia al sincronizar, así que sus pagos
+  /// (`movements.card_id` y `debt_id`) siguen ligados.
+  static void _createCardDebtRemoteTables(Batch batch) {
+    for (final (table, column) in [
+      (cardRemoteTable, 'card_id'),
+      (debtRemoteTable, 'debt_id'),
+    ]) {
+      batch.execute('''
+        CREATE TABLE $table (
+          $column INTEGER PRIMARY KEY,
+          remote_id TEXT NOT NULL UNIQUE,
+          version INTEGER NOT NULL CHECK (version > 0)
+        )
+      ''');
+    }
   }
 
   /// Tabla de tarjetas (S2-07). Los importes no pueden ser negativos y
@@ -563,6 +610,8 @@ class DatabaseHelper {
 
   static const String _movementKind = 'movement';
   static const String _incomeKind = 'income';
+  static const String _cardKind = 'card';
+  static const String _debtKind = 'debt';
 
   Future<void> _markRejected(String kind, int id) async {
     final db = await database;
@@ -702,14 +751,219 @@ class DatabaseHelper {
   /// transacción.
   Future<int> _deleteWithPayments(String table, String column, int id) async {
     final db = await database;
-    return db.transaction((txn) async {
-      await txn.update(
-        movementsTable,
-        {column: null},
-        where: '$column = ?',
-        whereArgs: [id],
-      );
-      return txn.delete(table, where: 'id = ?', whereArgs: [id]);
+    return db.transaction((txn) => _deleteOwner(txn, table, column, id));
+  }
+
+  /// Desliga los pagos de la tarjeta o deuda [id], borra su relación con
+  /// la API y su marca de rechazada, y la borra.
+  static Future<int> _deleteOwner(
+    Transaction txn,
+    String table,
+    String column,
+    int id,
+  ) async {
+    final (remoteTable, kind) = table == cardsTable
+        ? (cardRemoteTable, _cardKind)
+        : (debtRemoteTable, _debtKind);
+    await txn.update(
+      movementsTable,
+      {column: null},
+      where: '$column = ?',
+      whereArgs: [id],
+    );
+    await txn.delete(remoteTable, where: '$column = ?', whereArgs: [id]);
+    await _unmarkRejected(txn, kind, id);
+    return txn.delete(table, where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ── Tarjetas y deudas de la API (S5-10) ──────────────────────
+
+  /// `id` en el servidor y versión de la tarjeta local [cardId], o `null`
+  /// si solo existe en el teléfono.
+  Future<({String remoteId, int version})?> getCardRemote(int cardId) =>
+      _getOwnerRemote(cardRemoteTable, 'card_id', cardId);
+
+  /// Guarda o actualiza la relación de [cardId] con el servidor.
+  Future<void> setCardRemote(
+    int cardId, {
+    required String remoteId,
+    required int version,
+  }) => _setOwnerRemote(cardRemoteTable, 'card_id', cardId, remoteId, version);
+
+  /// Tarjetas que solo existen en el teléfono, en el orden en que se
+  /// registraron.
+  Future<List<CardModel>> getLocalOnlyCards() async {
+    final rows = await _localOnly(cardsTable, cardRemoteTable, 'card_id');
+    return rows.map(CardModel.fromMap).toList();
+  }
+
+  /// Pone en el teléfono las tarjetas de la API, en una sola transacción.
+  /// La que ya tenía copia se actualiza **en el mismo `id` local**, para
+  /// que sus pagos sigan ligados; la nueva se agrega; la que ya no está
+  /// en la API se borra y sus pagos se desligan (S2-15). Las que solo
+  /// existen en el teléfono no se tocan.
+  Future<void> mergeRemoteCards(
+    List<({String remoteId, int version, CardModel card})> remote,
+  ) => _mergeRemote(cardsTable, cardRemoteTable, 'card_id', [
+    for (final r in remote) (r.remoteId, r.version, r.card.toMap()),
+  ]);
+
+  /// Borra las tarjetas de la cuenta que cierra sesión o cambia (HU-34):
+  /// la copia de la API y las que la API rechazó al subirlas. Sus pagos
+  /// se desligan. Lo que no se subió por falta de red se queda.
+  Future<void> clearAccountCards() =>
+      _clearAccount(cardsTable, cardRemoteTable, 'card_id', _cardKind);
+
+  /// Marca la tarjeta local [id] como rechazada por la API (`400`).
+  Future<void> markCardRejected(int id) => _markRejected(_cardKind, id);
+
+  /// `id` en el servidor y versión de la deuda local [debtId], o `null`
+  /// si solo existe en el teléfono.
+  Future<({String remoteId, int version})?> getDebtRemote(int debtId) =>
+      _getOwnerRemote(debtRemoteTable, 'debt_id', debtId);
+
+  /// Guarda o actualiza la relación de [debtId] con el servidor.
+  Future<void> setDebtRemote(
+    int debtId, {
+    required String remoteId,
+    required int version,
+  }) => _setOwnerRemote(debtRemoteTable, 'debt_id', debtId, remoteId, version);
+
+  /// Deudas que solo existen en el teléfono, en el orden en que se
+  /// registraron.
+  Future<List<DebtModel>> getLocalOnlyDebts() async {
+    final rows = await _localOnly(debtsTable, debtRemoteTable, 'debt_id');
+    return rows.map(DebtModel.fromMap).toList();
+  }
+
+  /// Igual que [mergeRemoteCards], con las deudas.
+  Future<void> mergeRemoteDebts(
+    List<({String remoteId, int version, DebtModel debt})> remote,
+  ) => _mergeRemote(debtsTable, debtRemoteTable, 'debt_id', [
+    for (final r in remote) (r.remoteId, r.version, r.debt.toMap()),
+  ]);
+
+  /// Igual que [clearAccountCards], con las deudas.
+  Future<void> clearAccountDebts() =>
+      _clearAccount(debtsTable, debtRemoteTable, 'debt_id', _debtKind);
+
+  /// Marca la deuda local [id] como rechazada por la API (`400`).
+  Future<void> markDebtRejected(int id) => _markRejected(_debtKind, id);
+
+  Future<({String remoteId, int version})?> _getOwnerRemote(
+    String table,
+    String column,
+    int id,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      table,
+      where: '$column = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return (
+      remoteId: rows.first['remote_id'] as String,
+      version: rows.first['version'] as int,
+    );
+  }
+
+  Future<void> _setOwnerRemote(
+    String table,
+    String column,
+    int id,
+    String remoteId,
+    int version,
+  ) async {
+    final db = await database;
+    await db.insert(table, {
+      column: id,
+      'remote_id': remoteId,
+      'version': version,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<List<Map<String, Object?>>> _localOnly(
+    String table,
+    String remoteTable,
+    String column,
+  ) async {
+    final db = await database;
+    return db.rawQuery('''
+      SELECT * FROM $table
+      WHERE id NOT IN (SELECT $column FROM $remoteTable)
+      ORDER BY id ASC
+    ''');
+  }
+
+  Future<void> _mergeRemote(
+    String table,
+    String remoteTable,
+    String column,
+    List<(String, int, Map<String, dynamic>)> remote,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final links = {
+        for (final row in await txn.query(remoteTable))
+          row['remote_id'] as String: row[column] as int,
+      };
+      final seen = <String>{};
+      for (final (remoteId, version, map) in remote) {
+        seen.add(remoteId);
+        final values = Map.of(map)..remove('id');
+        final localId = links[remoteId];
+        if (localId != null) {
+          await txn.update(
+            table,
+            values,
+            where: 'id = ?',
+            whereArgs: [localId],
+          );
+          await txn.update(
+            remoteTable,
+            {'version': version},
+            where: '$column = ?',
+            whereArgs: [localId],
+          );
+        } else {
+          final id = await txn.insert(table, values);
+          await txn.insert(remoteTable, {
+            column: id,
+            'remote_id': remoteId,
+            'version': version,
+          });
+        }
+      }
+      for (final entry in links.entries) {
+        if (!seen.contains(entry.key)) {
+          await _deleteOwner(txn, table, column, entry.value);
+        }
+      }
+    });
+  }
+
+  Future<void> _clearAccount(
+    String table,
+    String remoteTable,
+    String column,
+    String kind,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final ids = [
+        for (final row in await txn.query(remoteTable)) row[column] as int,
+        for (final row in await txn.query(
+          uploadRejectedTable,
+          where: 'kind = ?',
+          whereArgs: [kind],
+        ))
+          row['local_id'] as int,
+      ];
+      for (final id in ids) {
+        await _deleteOwner(txn, table, column, id);
+      }
     });
   }
 
@@ -1027,6 +1281,8 @@ class DatabaseHelper {
     debtsTable,
     movementRemoteTable,
     incomeRemoteTable,
+    cardRemoteTable,
+    debtRemoteTable,
     uploadRejectedTable,
   ];
 

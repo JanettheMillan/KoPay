@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../models/card_model.dart';
 import '../providers/card_provider.dart';
+import '../services/auth_api.dart';
 import '../utils/validators.dart';
 import 'ui_kit.dart';
 
@@ -40,6 +41,9 @@ class _AddCardSheetState extends State<AddCardSheet> {
 
   bool _submitted = false;
   bool _saving = false;
+
+  /// Error al guardar, dentro de la hoja (S5-10).
+  String? _error;
 
   bool get _isEditing => widget.initial?.id != null;
 
@@ -106,10 +110,12 @@ class _AddCardSheetState extends State<AddCardSheet> {
       minimumPayment: _parseOptional(_minimum.text),
     );
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     final provider = context.read<CardProvider>();
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     try {
       if (_isEditing) {
         await provider.update(card);
@@ -118,13 +124,17 @@ class _AddCardSheetState extends State<AddCardSheet> {
         navigator.pop(await provider.add(card));
       }
     } on ValidationException catch (e) {
-      setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      setState(() => _saving = false);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('No se pudo guardar. Intenta de nuevo.')),
-      );
+      setState(() {
+        _saving = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      // S5-10: mensaje de la API o sin red, dentro de la hoja; la lista ya
+      // se recargó si la tarjeta cambió en otro dispositivo.
+      setState(() {
+        _saving = false;
+        _error = errorMessage(e, 'No se pudo guardar. Intenta de nuevo.');
+      });
     }
   }
 
@@ -227,6 +237,8 @@ class _AddCardSheetState extends State<AddCardSheet> {
             ),
             const FieldLabel('Pago mínimo (opcional)'),
             _amountField('card-minimum', _minimum, _optionalAmount),
+            if (_error != null)
+              SheetError(_error!, key: const Key('card-error')),
             SaveButton(
               key: const Key('card-save'),
               label: _isEditing ? 'Guardar cambios' : 'Guardar',

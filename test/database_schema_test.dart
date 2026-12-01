@@ -31,7 +31,8 @@ void main() {
   }
 
   test('crea las tablas movements, incomes, cards, debts, settings, '
-      'movement_remote, income_remote y upload_rejected', () async {
+      'movement_remote, income_remote, card_remote, debt_remote y '
+      'upload_rejected', () async {
     final db = await helper.database;
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table' "
@@ -41,7 +42,8 @@ void main() {
       tables.map((t) => t['name']).toSet(),
       // movement_remote e income_remote: relación con los movimientos
       // (S5-07) y los ingresos (S5-08) de la API; upload_rejected: los
-      // que la API rechazó al subirlos (S5-19).
+      // que la API rechazó al subirlos (S5-19); card_remote y debt_remote:
+      // tarjetas y deudas de la API (S5-10).
       {
         'movements',
         'incomes',
@@ -50,6 +52,8 @@ void main() {
         'settings',
         'movement_remote',
         'income_remote',
+        'card_remote',
+        'debt_remote',
         'upload_rejected',
       },
     );

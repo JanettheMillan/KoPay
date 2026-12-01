@@ -62,6 +62,16 @@ class ApiException implements Exception {
   String toString() => 'ApiException($status $code)';
 }
 
+/// Texto para mostrar de un error al guardar (S5-10): el de la API
+/// ([ApiException.displayMessage], por ejemplo el de un campo o el de
+/// `409 VERSION_CONFLICT`), el de [NetworkException] sin red, o [fallback]
+/// para cualquier otro.
+String errorMessage(Object error, String fallback) => switch (error) {
+  ApiException e => e.displayMessage,
+  NetworkException _ => NetworkException.message,
+  _ => fallback,
+};
+
 /// La petición no llegó al servidor (sin red, tiempo agotado o respuesta
 /// que no es JSON).
 class NetworkException implements Exception {

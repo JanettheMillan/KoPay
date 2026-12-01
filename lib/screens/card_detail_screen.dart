@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/card_model.dart';
 import '../providers/card_provider.dart';
+import '../services/auth_api.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
@@ -90,9 +91,13 @@ class CardDetailScreen extends StatelessWidget {
       messenger.showSnackBar(
         const SnackBar(content: Text('Tarjeta eliminada')),
       );
-    } catch (_) {
+    } catch (e) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('No se pudo eliminar. Intenta de nuevo.')),
+        SnackBar(
+          content: Text(
+            errorMessage(e, 'No se pudo eliminar. Intenta de nuevo.'),
+          ),
+        ),
       );
     }
   }
