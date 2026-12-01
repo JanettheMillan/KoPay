@@ -281,9 +281,5 @@ void main() {
 
   // UI-07 se ejecuta desde S2-17 en cards_debts_payments_flows_test.dart.
 
-  test(
-    'FUT-25 · Entrada a vista de contador',
-    () {},
-    skip: 'Bloqueado: no hay inicio de sesión ni vista de contador (HU-37).',
-  );
+  // FUT-25 se ejecuta desde S4-18 en authenticated_app_test.dart.
 }
