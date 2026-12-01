@@ -350,7 +350,7 @@ Campos de `POST` y `PUT` (se revisan todos a la vez, igual que en la app):
 | `version` | Solo en `PUT`, opcional: la versión que la app leyó. Si ya no es la guardada, `409 VERSION_CONFLICT` sin cambiar nada (sincronización, HU-36). | `La versión debe ser un número entero mayor que cero` |
 
 - Los campos `id`, `userId`, `cardId`, `debtId`, `createdAt` y `updatedAt` que mande la app se ignoran.
-- **Pagos:** los movimientos `type: "payment"` aparecen en `GET`, pero se registran, cambian y borran desde su tarjeta o deuda (S5-05), para que el saldo no quede desfasado (S2-15). Un `POST` con `type: "payment"`, o un `PUT` o `DELETE` sobre un pago, responde `400` con `fields.type`: `Los pagos se registran desde su tarjeta o deuda`.
+- **Pagos:** los movimientos `type: "payment"` aparecen en `GET`, pero se registran desde su tarjeta o deuda (§3.16), para que el saldo no quede desfasado (S2-15). Un `POST` con `type: "payment"`, o un `PUT` o `DELETE` sobre un pago, responde `400` con `fields.type`: `Los pagos se registran desde su tarjeta o deuda`.
 - El `409` se responde también si dos `PUT` llegan a la vez: solo uno gana.
 
 ### 3.13 `/api/incomes` · Ingresos (HU-02, HU-09, S5-02)
@@ -425,7 +425,7 @@ Campos de `POST` y `PUT`, revisados todos a la vez, con las reglas de `Validator
 | `version` | Solo en `PUT`, opcional. Igual que en §3.12. | `La versión debe ser un número entero mayor que cero` |
 
 - Los campos `id`, `userId`, `available`, `createdAt` y `updatedAt` que mande la app se ignoran.
-- Editar la tarjeta puede cambiar `usedBalance` (HU-14). Los pagos que lo bajan se registran desde la tarjeta en S5-05.
+- Editar la tarjeta puede cambiar `usedBalance` (HU-14). Los pagos que lo bajan se registran desde la tarjeta (§3.16).
 
 ### 3.15 `/api/debts` · Deudas (HU-19, HU-21, S5-04)
 
@@ -462,7 +462,56 @@ Campos de `POST` y `PUT`, con las reglas de `Validators.checkDebt`:
 | `version` | Solo en `PUT`, opcional. Igual que en §3.12. | `La versión debe ser un número entero mayor que cero` |
 
 - Los campos `id`, `userId`, `status`, `createdAt` y `updatedAt` que mande la app se ignoran.
-- Los pagos que bajan `remainingBalance` y los próximos vencimientos (HU-20, HU-23) llegan en S5-05.
+- Los pagos que bajan `remainingBalance` están en §3.16 y los próximos vencimientos (HU-20, HU-23) en §3.17.
+
+### 3.16 `/api/cards/:id/payments` y `/api/debts/:id/payments` · Pagos (HU-16, HU-17, HU-20, HU-21, HU-22, S5-05)
+
+Mismas reglas de sesión y dueño que §3.14. Una tarjeta o deuda de otra cuenta, o que no existe, responde `404 NOT_FOUND`, aunque los datos del pago también vengan mal.
+
+Un pago es un movimiento `type: "payment"` (§3.12) ligado a su tarjeta o deuda, con el importe **negativo**, `description` "Pago <nombre>" y `category` "Pago", igual que `DatabaseHelper.insertCardPayment` en la app. El pago, el descuento del saldo y el aumento de `version` de la tarjeta o deuda ocurren en **una sola transacción**: si algo falla, no cambia nada. Dos pagos a la vez no pueden pasar del saldo.
+
+| Método y ruta | Éxito | Errores propios |
+| :--- | :--- | :--- |
+| `POST /api/cards/:id/payments` | `201 { "payment", "card" }`: el pago y la tarjeta con `usedBalance` descontado, `available` recalculado y la `version` aumentada en 1 | `400` con `fields`; `404` |
+| `GET /api/cards/:id/payments` | `200 { "payments": [ … ] }`, del más reciente al más antiguo | `404` |
+| `POST /api/debts/:id/payments` | `201 { "payment", "debt" }`: la deuda con `remainingBalance` descontado; si llega a 0, `status: "paid"` (HU-21) | `400` con `fields`; `404` |
+| `GET /api/debts/:id/payments` | `200 { "payments": [ … ] }` | `404` |
+
+Campos del `POST`, con las reglas de `Validators.checkCardPayment` y `checkDebtPayment`:
+
+| Campo | Regla | Mensaje en `fields` |
+| :--- | :--- | :--- |
+| `amount` | Número **mayor que cero**, con máximo dos decimales. En una tarjeta, no mayor que `usedBalance` (HU-17); en una deuda, no mayor que `remainingBalance` (HU-22). Se compara en centavos. | `Escribe un monto` / `Escribe un monto válido, por ejemplo 150.50` / `El monto debe ser mayor que cero` / `Usa máximo dos decimales` / `El pago no puede ser mayor que el saldo usado` / `El pago no puede ser mayor que el saldo restante` |
+| `date` | Igual que en §3.12. | `Escribe una fecha válida (AAAA-MM-DD)` |
+| `note` | Opcional, hasta 140 caracteres. | `La nota puede tener hasta 140 caracteres` |
+
+- El pago sube la `version` de la tarjeta o deuda, así que un `PUT` con la versión anterior responde `409 VERSION_CONFLICT` (HU-36).
+- Un pago no se edita ni se borra desde `/api/movements` (§3.12). Cómo anularlo y devolver el saldo se define en [#211](https://github.com/JanettheMillan/KoPay/issues/211).
+- Al borrar la tarjeta o deuda, sus pagos siguen en `/api/movements` con `cardId` o `debtId` en `null` (§3.14).
+
+### 3.17 `GET /api/upcoming` · Próximos vencimientos (HU-18, HU-23, S5-05)
+
+Mismas reglas de sesión y dueño que §3.14. Devuelve `200 { "upcoming": [ … ] }` con los compromisos de las tarjetas y deudas de la cuenta. Usa la misma regla que `computeUpcoming` en `lib/utils/upcoming_payments.dart`, así la app muestra lo mismo con datos locales o remotos.
+
+```json
+{
+  "kind": "card", "sourceId": "d5e6…", "name": "Oro", "dueDate": "2026-12-10", "daysLeft": 9,
+  "amount": 800, "paidAmount": 500, "isPaid": false, "isUrgent": false, "paymentIds": ["b1c2…"]
+}
+```
+
+| Campo | Qué es |
+| :--- | :--- |
+| `kind`, `sourceId`, `name` | `"card"` o `"debt"`, su `id` y su nombre. |
+| `dueDate`, `daysLeft` | Vencimiento del periodo vigente (`AAAA-MM-DD`) y días que faltan; 0 si vence hoy. **Tarjeta:** el próximo `paymentDay` a partir de hoy; si el de este mes ya pasó, el del mes siguiente; si el mes no tiene ese día, el último día del mes. **Deuda:** su `dueDate`. |
+| `amount` | Lo que corresponde pagar. **Tarjeta:** `minimumPayment`, o `usedBalance` si es menor o si no hay mínimo. **Deuda:** `monthlyPayment`, o `remainingBalance` si es menor. |
+| `paidAmount`, `paymentIds` | Suma e ids de los pagos de esa tarjeta o deuda en el periodo vigente: del día siguiente al vencimiento anterior (un mes antes) hasta el vencimiento. |
+| `isPaid` | Hay pagos en el periodo y suman al menos `amount`. |
+| `isUrgent` | No está cubierto y faltan 5 días o menos (`UpcomingPayment.urgentDays`). |
+
+- No aparecen las tarjetas sin saldo usado, ni las deudas pagadas o ya vencidas.
+- Orden: de menos a más días restantes; el mismo día, primero los pendientes y luego por nombre.
+- `?today=AAAA-MM-DD` es opcional: es el día de hoy del teléfono, para que la cuenta de días coincida con su zona horaria. Sin él, se usa el día UTC del servidor. Con otro formato responde `400` con `fields.today`.
 
 ## 4. Resumen de rutas
 
@@ -485,6 +534,8 @@ Campos de `POST` y `PUT`, con las reglas de `Validators.checkDebt`:
 | `GET`, `POST /api/incomes` y `GET`, `PUT`, `DELETE /api/incomes/:id` | Sí, `user` | S5-02 | `200`/`201 { income(s) }`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
 | `GET`, `POST /api/cards` y `GET`, `PUT`, `DELETE /api/cards/:id` | Sí, `user` | S5-04 | `200`/`201 { card(s) }` con `available`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
 | `GET`, `POST /api/debts` y `GET`, `PUT`, `DELETE /api/debts/:id` | Sí, `user` | S5-04 | `200`/`201 { debt(s) }` con `status`, `204` al borrar | `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `FORBIDDEN` |
+| `GET`, `POST /api/cards/:id/payments` y `/api/debts/:id/payments` | Sí, `user` | S5-05 | `200 { payments }`; `201 { payment, card }` o `{ payment, debt }` | `VALIDATION_FAILED`, `NOT_FOUND`, `FORBIDDEN` |
+| `GET /api/upcoming` `?today=AAAA-MM-DD` | Sí, `user` | S5-05 | `200 { upcoming }` | `VALIDATION_FAILED`, `FORBIDDEN` |
 | `GET /api/exchange-rates` | Sí, cualquier rol | S5-06 | `200 { base, quote, rate, date, source }` | `UNAVAILABLE` |
 
 ## 5. Casos de prueba del contrato

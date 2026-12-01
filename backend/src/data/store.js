@@ -385,6 +385,58 @@ function createMemoryStore({ now = () => new Date() } = {}) {
       return debtsById.delete(id);
     },
 
+    // ── Pagos (S5-05) ──────────────────────────────────────────────
+
+    /**
+     * Registra un pago de `amount` a la tarjeta o deuda `sourceId` de
+     * `userId` (HU-16, HU-20), como la transacción de PostgreSQL: revisa el
+     * saldo, lo descuenta, sube la versión y guarda el movimiento `payment`.
+     * Devuelve `{ status: 'ok', payment, source }`, o `{ status }` con
+     * `'not_found'` u `'over_balance'` sin cambiar nada.
+     */
+    async createPayment({ userId, kind, sourceId, amount, date, note }) {
+      const isCard = kind === 'card';
+      const source = (isCard ? cardsById : debtsById).get(sourceId);
+      if (!source || source.userId !== userId) return { status: 'not_found' };
+      const field = isCard ? 'usedBalance' : 'remainingBalance';
+      const paid = Math.round(amount * 100);
+      const before = Math.round(source[field] * 100);
+      if (paid > before) return { status: 'over_balance' };
+
+      const stamp = now().toISOString();
+      source[field] = (before - paid) / 100;
+      if (!isCard) source.status = before - paid === 0 ? 'paid' : 'pending';
+      source.version += 1;
+      source.updatedAt = stamp;
+      const payment = {
+        id: randomUUID(),
+        userId,
+        amount: -paid / 100,
+        description: `Pago ${source.name}`,
+        category: 'Pago',
+        date: date.toISOString(),
+        note: note ?? null,
+        type: 'payment',
+        cardId: isCard ? sourceId : null,
+        debtId: isCard ? null : sourceId,
+        version: 1,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      movementsById.set(payment.id, payment);
+      return { status: 'ok', payment: { ...payment }, source: { ...source } };
+    },
+
+    /** Pagos de `userId`, del más reciente al más antiguo; `cardId` o `debtId` los acotan a una. */
+    async listPayments({ userId, cardId, debtId }) {
+      return [...movementsById.values()]
+        .filter((m) => m.userId === userId && m.type === 'payment')
+        .filter((m) => !cardId || m.cardId === cardId)
+        .filter((m) => !debtId || m.debtId === debtId)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+        .map((m) => ({ ...m }));
+    },
+
     /**
      * Cierra la sesión `sessionId` llenando `revokedAt` (S4-02). Devuelve
      * `true` solo si estaba abierta: dos cierres a la vez no cuentan doble.

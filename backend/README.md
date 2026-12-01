@@ -161,13 +161,13 @@ Después de actualizar `develop`, corre `npm run migrate`: S4-02 agrega la migra
 
 ### Rutas financieras protegidas (S4-03)
 
-`/api/movements`, `/api/incomes`, `/api/cards` y `/api/debts` pasan, en orden, por:
+`/api/movements`, `/api/incomes`, `/api/cards`, `/api/debts` y `/api/upcoming` pasan, en orden, por:
 
 1. Sesión válida: sin token o con uno inválido, `401 UNAUTHENTICATED`.
 2. Rol `user` (`rbac.ownFinances()`): una cuenta `accountant` recibe `403 FORBIDDEN`, porque el contador no tiene finanzas propias.
 3. `bindOwner` (`src/middleware/owner.js`): deja `req.ownerId` con el id de la sesión y borra cualquier `userId`, `user_id`, `ownerId` u `owner_id` del cuerpo y la consulta. El dueño **nunca** sale de la petición.
 
-Las rutas de cada recurso se agregan en S5-01 a S5-05 con `createApp({ financeRegistrars: { movements: (router) => { … } } })`. Para leer, editar o borrar un registro por id se usa `ensureOwned(row, req.ownerId)`: si no existe o es de otra cuenta responde `404 NOT_FOUND` "No encontramos ese registro", igual en los dos casos. Si un recurso no tiene rutas registradas, una cuenta `user` recibe `404` (FIN-03). Desde S5-04 los cuatro ya tienen rutas.
+Las rutas de cada recurso se agregan en S5-01 a S5-05 con `createApp({ financeRegistrars: { movements: (router) => { … } } })`. Para leer, editar o borrar un registro por id se usa `ensureOwned(row, req.ownerId)`: si no existe o es de otra cuenta responde `404 NOT_FOUND` "No encontramos ese registro", igual en los dos casos. Si un recurso no tiene rutas registradas, una cuenta `user` recibe `404` (FIN-03). Desde S5-05 todos tienen rutas.
 
 ### Movimientos (S5-01)
 
@@ -209,7 +209,7 @@ Después de actualizar `develop`, corre `npm run migrate`: S5-02 agrega `006_inc
 - Cada tarjeta trae `available` (límite menos usado, mínimo 0), que se calcula y no se guarda.
 - Cada deuda trae `status`: la API lo pone en `paid` cuando el saldo restante es 0 y en `pending` si no. El que mande la app se ignora.
 - Borrar una tarjeta o deuda conserva sus pagos en movimientos, con `cardId` o `debtId` en `null`.
-- Los pagos y los próximos vencimientos llegan en S5-05.
+- Los pagos y los próximos vencimientos están en la sección siguiente (S5-05).
 
 ```bash
 curl -s -X POST http://localhost:3000/api/cards -H "Authorization: Bearer <accessToken>" \
@@ -219,6 +219,21 @@ curl -s -X POST http://localhost:3000/api/debts -H "Authorization: Bearer <acces
 ```
 
 Después de actualizar `develop`, corre `npm run migrate`: S5-04 agrega `007_cards_debts.sql`.
+
+### Pagos y próximos vencimientos (S5-05)
+
+Detalle en las secciones 3.16 y 3.17 del contrato. No agrega migraciones.
+
+- `POST /api/cards/:id/payments` y `POST /api/debts/:id/payments` con `{ amount, date, note? }`: en una sola transacción guardan el pago como movimiento `type: payment` (importe negativo, categoría "Pago") y descuentan el saldo. Un pago mayor que el saldo responde `400`. Una deuda en cero queda `paid`.
+- `GET /api/cards/:id/payments` y `GET /api/debts/:id/payments`: el historial de pagos de esa tarjeta o deuda.
+- `GET /api/upcoming?today=AAAA-MM-DD`: próximos vencimientos con la misma regla que `computeUpcoming` de la app.
+- Anular un pago queda para #211.
+
+```bash
+curl -s -X POST http://localhost:3000/api/cards/<id>/payments -H "Authorization: Bearer <accessToken>" \
+  -H "Content-Type: application/json" -d '{"amount":1500,"date":"2026-12-01"}'
+curl -s "http://localhost:3000/api/upcoming?today=2026-12-01" -H "Authorization: Bearer <accessToken>"
+```
 
 ### Consultas del contador (S5-03)
 

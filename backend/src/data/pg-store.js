@@ -190,6 +190,9 @@ function toDebt(row) {
 const DEBT_COLUMNS =
   'id, user_id, name, monthly_payment, remaining_balance, due_date, status, version, created_at, updated_at';
 
+/** Categoría de los pagos, igual que `DatabaseHelper.paymentCategory` en la app. */
+const PAYMENT_CATEGORY = 'Pago';
+
 const GRANT_COLUMNS = 'id, user_id, accountant_id, granted_at, revoked_at';
 
 /** Fila de `password_resets` con los nombres que usan los servicios. */
@@ -556,6 +559,95 @@ function createPgStore({ databaseUrl, PoolClass = Pool } = {}) {
     async deleteDebt({ id, userId }) {
       const { rowCount } = await query('DELETE FROM debts WHERE id = $1 AND user_id = $2', [id, userId]);
       return rowCount === 1;
+    },
+
+    // ── Pagos (S5-05) ──────────────────────────────────────────────
+
+    /**
+     * Registra un pago de `amount` (positivo) a la tarjeta o deuda
+     * `sourceId` de `userId`, en una sola transacción (HU-16, HU-20):
+     * bloquea la fila, revisa que el pago no supere el saldo, lo descuenta,
+     * sube la versión y guarda el movimiento `payment` con signo negativo.
+     * En una deuda, saldo cero la deja `paid` (HU-21).
+     *
+     * Devuelve `{ status: 'ok', payment, source }`, o `{ status }` con
+     * `'not_found'` (no existe o es ajena) u `'over_balance'`, sin cambiar nada.
+     */
+    async createPayment({ userId, kind, sourceId, amount, date, note }) {
+      const isCard = kind === 'card';
+      const table = isCard ? 'cards' : 'debts';
+      const balance = isCard ? 'used_balance' : 'remaining_balance';
+      const columns = isCard ? CARD_COLUMNS : DEBT_COLUMNS;
+      let client;
+      try {
+        client = await pool.connect();
+      } catch (err) {
+        if (isUnavailable(err)) throw unavailable();
+        throw err;
+      }
+      try {
+        await client.query('BEGIN');
+        let locked;
+        try {
+          locked = await client.query(
+            `SELECT name, ${balance} AS balance FROM ${table} WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+            [sourceId, userId],
+          );
+        } catch (err) {
+          if (err.code !== INVALID_TEXT) throw err;
+          locked = { rows: [] };
+        }
+        if (locked.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return { status: 'not_found' };
+        }
+        const paid = amount.toFixed(2);
+        if (Math.round(amount * 100) > Math.round(Number(locked.rows[0].balance) * 100)) {
+          await client.query('ROLLBACK');
+          return { status: 'over_balance' };
+        }
+        const status = isCard
+          ? ''
+          : `, status = CASE WHEN remaining_balance - $3 = 0 THEN 'paid' ELSE 'pending' END`;
+        const updated = await client.query(
+          `UPDATE ${table}
+           SET ${balance} = ${balance} - $3${status}, version = version + 1, updated_at = now()
+           WHERE id = $1 AND user_id = $2
+           RETURNING ${columns}`,
+          [sourceId, userId, paid],
+        );
+        const inserted = await client.query(
+          `INSERT INTO movements (user_id, amount, description, category, date, note, type, ${isCard ? 'card_id' : 'debt_id'})
+           VALUES ($1, $2, $3, $4, $5, $6, 'payment', $7)
+           RETURNING ${MOVEMENT_COLUMNS}`,
+          [userId, (-amount).toFixed(2), `Pago ${locked.rows[0].name}`, PAYMENT_CATEGORY, date.toISOString(), note ?? null, sourceId],
+        );
+        await client.query('COMMIT');
+        return {
+          status: 'ok',
+          payment: toMovement(inserted.rows[0]),
+          source: isCard ? toCard(updated.rows[0]) : toDebt(updated.rows[0]),
+        };
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (isUnavailable(err)) throw unavailable();
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+
+    /** Pagos de `userId`, del más reciente al más antiguo; `cardId` o `debtId` los acotan a una. */
+    async listPayments({ userId, cardId, debtId }) {
+      const { rows } = await query(
+        `SELECT ${MOVEMENT_COLUMNS} FROM movements
+         WHERE user_id = $1 AND type = 'payment'
+           AND ($2::uuid IS NULL OR card_id = $2)
+           AND ($3::uuid IS NULL OR debt_id = $3)
+         ORDER BY date DESC, created_at DESC`,
+        [userId, cardId ?? null, debtId ?? null],
+      );
+      return rows.map(toMovement);
     },
 
     /**

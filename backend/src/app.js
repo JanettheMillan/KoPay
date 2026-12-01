@@ -7,7 +7,7 @@ const { createMemoryStore } = require('./data/store');
 const { errorHandler, notFound } = require('./middleware/errors');
 const { createRbac } = require('./middleware/rbac');
 const { apiRoutes } = require('./routes');
-const { cardRoutes, debtRoutes } = require('./routes/cards.routes');
+const { cardRoutes, debtRoutes, upcomingRoutes } = require('./routes/cards.routes');
 const { incomeRoutes } = require('./routes/incomes.routes');
 const { movementRoutes } = require('./routes/movements.routes');
 const { createAccountantAccessService } = require('./services/accountant-access.service');
@@ -20,6 +20,7 @@ const { createIncomeService } = require('./services/income.service');
 const { createLoginThrottle } = require('./services/login-throttle');
 const { createMailer } = require('./services/mail.service');
 const { createMovementService } = require('./services/movement.service');
+const { createPaymentService } = require('./services/payment.service');
 const { createRecoveryService } = require('./services/recovery.service');
 const { createSessionService } = require('./services/session.service');
 
@@ -42,19 +43,22 @@ function createApp({
   const incomeService = createIncomeService({ store });
   const cardService = createCardService({ store });
   const debtService = createDebtService({ store });
+  const paymentService = createPaymentService({ store, now });
   const services = {
     // Rutas de cada recurso financiero; las pruebas pueden reemplazarlas.
     financeRegistrars: {
       movements: movementRoutes({ movementService }),
       incomes: incomeRoutes({ incomeService }),
-      cards: cardRoutes({ cardService }),
-      debts: debtRoutes({ debtService }),
+      cards: cardRoutes({ cardService, paymentService }),
+      debts: debtRoutes({ debtService, paymentService }),
+      upcoming: upcomingRoutes({ paymentService }),
       ...financeRegistrars,
     },
     movementService,
     incomeService,
     cardService,
     debtService,
+    paymentService,
     healthService: createHealthService({ store, config }),
     sessionService,
     authService: createAuthService({

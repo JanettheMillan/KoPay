@@ -7,9 +7,10 @@ const { bindOwner } = require('../middleware/owner');
 
 /**
  * Recursos financieros propios de la persona usuaria (S4-03, HU-34).
- * S5-01 a S5-05 agregan sus rutas dentro de estos routers.
+ * S5-01 a S5-05 agregan sus rutas dentro de estos routers. `upcoming`
+ * (S5-05) solo lee: los próximos vencimientos de tarjetas y deudas.
  */
-const FINANCE_RESOURCES = Object.freeze(['movements', 'incomes', 'cards', 'debts']);
+const FINANCE_RESOURCES = Object.freeze(['movements', 'incomes', 'cards', 'debts', 'upcoming']);
 
 /**
  * Router protegido para un recurso financiero. Cada petición pasa, en
@@ -30,7 +31,7 @@ function protectedFinanceRouter({ sessionService, rbac }, register = () => {}) {
 }
 
 /**
- * Monta los cuatro recursos financieros bajo `/api`. [registrars] trae,
+ * Monta los recursos financieros bajo `/api`. [registrars] trae,
  * por recurso, la función que agrega sus rutas (S5-01 a S5-05). Mientras
  * un recurso no tenga rutas, una cuenta `user` recibe `404 NOT_FOUND`
  * (después de pasar la sesión y el rol), no un error interno.
