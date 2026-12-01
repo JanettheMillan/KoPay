@@ -7,10 +7,12 @@ import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
 import 'add_card_sheet.dart';
+import 'offline_note.dart';
 
 /// Sección de tarjetas de Inicio (HU-13): lista las tarjetas con su
 /// crédito disponible, abre el detalle al tocar una y permite agregar
-/// otra. Si no hay [CardProvider] en el árbol, no muestra nada.
+/// otra. Si no hay [CardProvider] en el árbol, no muestra nada. Con
+/// sesión y sin red avisa que ve la copia guardada (S5-10).
 class CardsSection extends StatelessWidget {
   const CardsSection({super.key});
 
@@ -66,6 +68,12 @@ class CardsSection extends StatelessWidget {
               ),
             ],
           ),
+          // Con sesión y sin red: la lista es la copia (S5-10).
+          if (provider.offline)
+            OfflineNote(
+              key: const Key('cards-offline'),
+              onRetry: provider.sync,
+            ),
           if (cards.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),

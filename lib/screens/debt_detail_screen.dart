@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/debt_model.dart';
 import '../providers/debt_provider.dart';
+import '../services/auth_api.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
@@ -90,8 +91,10 @@ class DebtDetailScreen extends StatelessWidget {
       await provider.delete(debt.id!);
       navigator.pop();
       messenger.showSnackBar(SnackBar(content: Text(s.debtDeleted)));
-    } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(s.removeError)));
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(errorMessage(e, s.removeError))),
+      );
     }
   }
 

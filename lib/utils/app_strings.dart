@@ -181,6 +181,7 @@ class AppStrings {
     required this.logoutBody,
     required this.logoutError,
     required this.accountTitle,
+    required this.savedCopyNotice,
   });
 
   final String navHome;
@@ -379,6 +380,8 @@ class AppStrings {
   final String logoutError;
   // Cuenta del contador (S4-12, HU-37).
   final String accountTitle;
+  // Tarjetas y deudas sin conexión (S5-10).
+  final String savedCopyNotice;
 
   /// Aviso del contador cuando la persona le retiró el acceso (S5-09).
   final String clientAccessRevoked;
@@ -572,6 +575,7 @@ class AppStrings {
         'Para volver a ver tus datos tendrás que iniciar sesión otra vez.',
     logoutError: 'No se pudo cerrar la sesión. Intenta otra vez.',
     accountTitle: 'Cuenta',
+    savedCopyNotice: 'Sin conexión. Ves lo guardado en este teléfono.',
   );
 
   static const AppStrings en = AppStrings._(
@@ -755,6 +759,7 @@ class AppStrings {
     logoutBody: 'You will need to sign in again to see your data.',
     logoutError: 'Could not sign out. Please try again.',
     accountTitle: 'Account',
+    savedCopyNotice: 'Offline. Showing what is saved on this phone.',
   );
 
   /// Reemplaza `{a}`, `{b}`, `{c}`, `{d}` de [template] por [values].

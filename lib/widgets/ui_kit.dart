@@ -292,3 +292,35 @@ Future<DateTime?> pickDate(BuildContext context, DateTime initial) async {
       ? null
       : DateTime(picked.year, picked.month, picked.day);
 }
+
+/// Error al guardar dentro de una hoja (S5-10), arriba del botón. Un
+/// SnackBar quedaría detrás de la hoja y no se vería.
+class SheetError extends StatelessWidget {
+  final String message;
+
+  const SheetError(this.message, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.redSoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline_rounded, size: 18, color: AppColors.red),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(fontSize: 13, color: AppColors.text),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

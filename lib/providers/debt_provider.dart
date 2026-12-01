@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../database/database_helper.dart';
 import '../models/debt_model.dart';
 import '../models/movement_model.dart';
+import '../services/auth_api.dart';
+import '../services/debts_api.dart';
 import '../utils/validators.dart';
+import 'session_provider.dart';
 
 /// Estado de las deudas para las pantallas (HU-19 a HU-21).
 ///
@@ -14,15 +19,31 @@ import '../utils/validators.dart';
 /// El estado sigue al saldo: una deuda con saldo cero queda pagada y una
 /// con saldo mayor que cero queda pendiente. Un pago descuenta su importe
 /// del saldo y, si lo deja en cero, liquida la deuda (HU-21).
+///
+/// **Con sesión de usuario** (S5-10) las deudas se leen y guardan en la
+/// API (`/api/debts`, contrato §3.15) con las mismas reglas que
+/// `CardProvider`: SQLite queda como copia, cada deuda conserva su `id`
+/// local para que sus pagos sigan ligados, al cerrar sesión se borra la
+/// copia (HU-34) y sin red se ve la copia ([offline]). Un pago o su
+/// anulación guarda primero el saldo nuevo en la API; registrar el pago
+/// mismo en la API es de S5-11 (§3.16).
 class DebtProvider extends ChangeNotifier {
-  DebtProvider({DatabaseHelper? database})
-    : _db = database ?? DatabaseHelper.instance;
+  DebtProvider({DatabaseHelper? database, DebtsApi? api})
+    : _db = database ?? DatabaseHelper.instance,
+      _api = api;
 
   final DatabaseHelper _db;
+  final DebtsApi? _api;
 
   List<DebtModel> _debts = const [];
   bool _isLoading = false;
   bool _loaded = false;
+  bool _offline = false;
+
+  SessionProvider? _session;
+  String? _accountId;
+  Future<void>? _syncing;
+  Future<void> _binding = Future.value();
 
   /// Deudas de la que vence antes a la que vence después.
   List<DebtModel> get debts => List.unmodifiable(_debts);
@@ -41,7 +62,42 @@ class DebtProvider extends ChangeNotifier {
   /// `true` después de la primera carga.
   bool get isLoaded => _loaded;
 
-  /// Lee las deudas guardadas y avisa a la interfaz.
+  /// `true` si con sesión la última lectura de la API falló por red o
+  /// porque no respondía: la lista es la copia guardada.
+  bool get offline => _offline;
+
+  /// `true` si las deudas se guardan en la API.
+  bool get isRemote => _api != null && _accountId != null && _session != null;
+
+  /// Conecta la sesión, igual que `CardProvider.bindSession`.
+  void bindSession(SessionProvider? session) {
+    _session = session;
+    final user = session?.isSignedIn == true ? session!.user : null;
+    final accountId = user != null && !user.isAccountant ? user.id : null;
+    if (accountId == _accountId) return;
+    final previous = _accountId;
+    _accountId = accountId;
+    final done = Completer<void>();
+    _binding = _binding.then((_) => done.future);
+    scheduleMicrotask(() async {
+      try {
+        if (previous != null) await _clearRemoteCopy();
+        if (accountId != null && _api != null) await sync();
+      } finally {
+        done.complete();
+      }
+    });
+  }
+
+  /// Espera a que terminen la limpieza y la sincronización pendientes.
+  @visibleForTesting
+  Future<void> whenIdle() async {
+    await _binding;
+    await _syncing;
+  }
+
+  /// Lee las deudas guardadas y avisa a la interfaz. Con sesión, además
+  /// las trae de la API.
   Future<void> load() async {
     _isLoading = true;
     notifyListeners();
@@ -52,27 +108,95 @@ class DebtProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+    if (isRemote) await sync();
+  }
+
+  /// Con sesión: sube las deudas que solo están en el teléfono y pone las
+  /// de la cuenta. Sin red conserva la copia y prende [offline].
+  Future<void> sync() =>
+      _syncing ??= _sync().whenComplete(() => _syncing = null);
+
+  Future<void> _sync() async {
+    if (!isRemote) return;
+    final account = _accountId;
+    try {
+      for (final local in await _db.getLocalOnlyDebts()) {
+        if (account != _accountId) return await _sync();
+        final RemoteDebt created;
+        try {
+          created = await _authorized((t) => _api!.create(t, local));
+        } on ApiException catch (e) {
+          if (e.status == 400) {
+            await _db.markDebtRejected(local.id!);
+            continue;
+          }
+          rethrow;
+        }
+        await _db.setDebtRemote(
+          local.id!,
+          remoteId: created.remoteId,
+          version: created.version,
+        );
+      }
+      final remote = await _authorized(_api!.list);
+      if (account != _accountId) return await _sync();
+      await _db.mergeRemoteDebts(remote);
+      _offline = false;
+    } on NetworkException {
+      _offline = true;
+    } on ApiException catch (e) {
+      if (e.status != 401) _offline = true;
+    }
+    await _reload();
   }
 
   /// Guarda una deuda nueva y la devuelve con su `id` (HU-19).
-  /// Lanza [ValidationException] si la deuda no es válida.
+  /// Lanza [ValidationException] si la deuda no es válida; con sesión
+  /// también [ApiException] o [NetworkException].
   Future<DebtModel> add(DebtModel debt) async {
     _validate(debt);
-    final saved = await _db.insertDebt(_withStatus(debt));
+    if (!isRemote) {
+      final saved = await _db.insertDebt(_withStatus(debt));
+      await _reload();
+      return saved;
+    }
+    final created = await _authorized((t) => _api!.create(t, debt));
+    final saved = await _db.insertDebt(_withStatus(created.debt));
+    await _db.setDebtRemote(
+      saved.id!,
+      remoteId: created.remoteId,
+      version: created.version,
+    );
     await _reload();
     return saved;
   }
 
   /// Guarda los cambios de una deuda existente.
-  /// Lanza [ValidationException] si la deuda no es válida.
+  /// Lanza [ValidationException] si la deuda no es válida; con sesión
+  /// también [ApiException] (`409 VERSION_CONFLICT`: recarga la lista) o
+  /// [NetworkException].
   Future<void> update(DebtModel debt) async {
     _validate(debt);
-    await _db.updateDebt(_withStatus(debt));
-    await _reload();
+    final link = await _link(debt.id);
+    if (link == null) {
+      await _db.updateDebt(_withStatus(debt));
+      await _reload();
+      return;
+    }
+    await _pushThen(debt, link, () => _db.updateDebt(_withStatus(debt)));
   }
 
-  /// Borra la deuda con ese [id].
+  /// Borra la deuda con ese [id]. Con sesión la borra en la API; si ya no
+  /// existía allá, también se quita del teléfono.
   Future<void> delete(int id) async {
+    final link = await _link(id);
+    if (link != null) {
+      try {
+        await _authorized((t) => _api!.delete(t, link.remoteId));
+      } on ApiException catch (e) {
+        if (e.status != 404) rethrow;
+      }
+    }
     await _db.deleteDebt(id);
     await _reload();
   }
@@ -102,14 +226,22 @@ class DebtProvider extends ChangeNotifier {
     final error = Validators.checkDebtPayment(amount, debt.remainingBalance);
     if (error != null) throw ValidationException(error);
 
-    final payment = await _db.insertDebtPayment(
+    Future<Movement> save() => _db.insertDebtPayment(
       debtId: debtId,
       amount: amount,
       date: date ?? DateTime.now(),
       note: note,
     );
-    await _reload();
-    return payment;
+    final link = await _link(debtId);
+    if (link == null) {
+      final payment = await save();
+      await _reload();
+      return payment;
+    }
+    final after = debt.copyWith(
+      remainingBalance: (_cents(debt.remainingBalance) - _cents(amount)) / 100,
+    );
+    return _pushThen(after, link, save);
   }
 
   /// Anula el pago [paymentId] de la deuda (D-10).
@@ -123,8 +255,25 @@ class DebtProvider extends ChangeNotifier {
   /// Lanza [ArgumentError] si el pago no existe o ya no está ligado a su
   /// deuda. En ese caso no cambia nada.
   Future<void> cancelPayment(int paymentId) async {
-    await _db.cancelPayment(paymentId);
-    await _reload();
+    if (!isRemote) {
+      await _db.cancelPayment(paymentId);
+      await _reload();
+      return;
+    }
+    final payment = await _db.getMovement(paymentId);
+    final debtId = payment?.isPayment == true ? payment!.debtId : null;
+    final debt = debtId == null ? null : await _db.getDebt(debtId);
+    final link = debt == null ? null : await _link(debt.id);
+    if (link == null) {
+      await _db.cancelPayment(paymentId);
+      await _reload();
+      return;
+    }
+    final after = debt!.copyWith(
+      remainingBalance:
+          (_cents(debt.remainingBalance) + _cents(payment!.absAmount)) / 100,
+    );
+    await _pushThen(after, link, () => _db.cancelPayment(paymentId));
   }
 
   /// Pagos registrados a la deuda [debtId], del más reciente al más
@@ -159,6 +308,49 @@ class DebtProvider extends ChangeNotifier {
         ? DebtStatus.paid
         : DebtStatus.pending,
   );
+
+  /// Relación de la deuda [id] con la API, o `null` sin sesión o si solo
+  /// existe en el teléfono.
+  Future<({String remoteId, int version})?> _link(int? id) async =>
+      isRemote && id != null ? _db.getDebtRemote(id) : null;
+
+  /// Guarda [debt] en la API con la versión leída y, si la acepta, hace
+  /// [local] en el teléfono y guarda la versión nueva. Con `409` o `404`
+  /// recarga la lista antes de lanzar el error.
+  Future<T> _pushThen<T>(
+    DebtModel debt,
+    ({String remoteId, int version}) link,
+    Future<T> Function() local,
+  ) async {
+    final RemoteDebt updated;
+    try {
+      updated = await _authorized(
+        (t) => _api!.update(t, link.remoteId, debt, version: link.version),
+      );
+    } on ApiException catch (e) {
+      if (e.status == 409 || e.status == 404) await sync();
+      rethrow;
+    }
+    final result = await local();
+    await _db.setDebtRemote(
+      debt.id!,
+      remoteId: updated.remoteId,
+      version: updated.version,
+    );
+    await _reload();
+    return result;
+  }
+
+  Future<T> _authorized<T>(Future<T> Function(String token) call) =>
+      _session!.authorized(call);
+
+  Future<void> _clearRemoteCopy() async {
+    await _db.clearAccountDebts();
+    _offline = false;
+    await _reload();
+  }
+
+  static int _cents(double amount) => (amount * 100).round();
 
   Future<void> _reload() async {
     _debts = await _db.getDebts();

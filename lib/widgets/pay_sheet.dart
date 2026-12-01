@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/movement_model.dart';
 import '../providers/movement_provider.dart';
+import '../services/auth_api.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
@@ -72,6 +73,9 @@ class _PaySheetState extends State<PaySheet> {
   bool _submitted = false;
   bool _saving = false;
 
+  /// Error al guardar, dentro de la hoja (S5-10).
+  String? _error;
+
   @override
   void initState() {
     super.initState();
@@ -104,8 +108,10 @@ class _PaySheetState extends State<PaySheet> {
     final s = AppStrings.read(context);
     final movements = context.read<MovementProvider?>();
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       final note = _note.text.trim();
       final payment = await widget.onPay(
@@ -116,11 +122,17 @@ class _PaySheetState extends State<PaySheet> {
       await movements?.load();
       navigator.pop(payment);
     } on ValidationException catch (e) {
-      setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(s.saveError)));
+      setState(() {
+        _saving = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      // S5-10: mensaje de la API o sin red, dentro de la hoja; el pago no
+      // se guardó.
+      setState(() {
+        _saving = false;
+        _error = errorMessage(e, s.saveError);
+      });
     }
   }
 
@@ -207,6 +219,8 @@ class _PaySheetState extends State<PaySheet> {
               maxLength: 140,
               decoration: const InputDecoration(counterText: ''),
             ),
+            if (_error != null)
+              SheetError(_error!, key: const Key('pay-error')),
             SaveButton(
               key: const Key('pay-save'),
               label: s.recordPayment,
@@ -265,8 +279,10 @@ Future<void> cancelPayment(
     await onCancel(payment.id!);
     await movements?.load();
     messenger.showSnackBar(SnackBar(content: Text(s.paymentCanceled)));
-  } catch (_) {
-    messenger.showSnackBar(SnackBar(content: Text(s.cancelPaymentError)));
+  } catch (e) {
+    messenger.showSnackBar(
+      SnackBar(content: Text(errorMessage(e, s.cancelPaymentError))),
+    );
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/debt_model.dart';
 import '../providers/debt_provider.dart';
+import '../services/auth_api.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
 import '../utils/validators.dart';
@@ -38,6 +39,9 @@ class _AddDebtSheetState extends State<AddDebtSheet> {
 
   bool _submitted = false;
   bool _saving = false;
+
+  /// Error al guardar, dentro de la hoja (S5-10).
+  String? _error;
 
   bool get _isEditing => widget.initial?.id != null;
 
@@ -88,10 +92,12 @@ class _AddDebtSheetState extends State<AddDebtSheet> {
       dueDate: _dueDate,
     );
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     final provider = context.read<DebtProvider>();
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     try {
       if (_isEditing) {
         await provider.update(debt);
@@ -100,11 +106,16 @@ class _AddDebtSheetState extends State<AddDebtSheet> {
         navigator.pop(await provider.add(debt));
       }
     } on ValidationException catch (e) {
-      setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(s.saveError)));
+      setState(() {
+        _saving = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      // S5-10: mensaje de la API o sin red, dentro de la hoja.
+      setState(() {
+        _saving = false;
+        _error = errorMessage(e, s.saveError);
+      });
     }
   }
 
@@ -160,6 +171,8 @@ class _AddDebtSheetState extends State<AddDebtSheet> {
               icon: Icons.calendar_today_rounded,
               onTap: _chooseDate,
             ),
+            if (_error != null)
+              SheetError(_error!, key: const Key('debt-error')),
             SaveButton(
               key: const Key('debt-save'),
               label: _isEditing ? s.saveChanges : s.save,
