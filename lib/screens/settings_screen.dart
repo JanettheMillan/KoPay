@@ -18,12 +18,14 @@ import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
 import '../utils/route_policy.dart';
+import '../widgets/account_section.dart';
 import '../widgets/ui_kit.dart';
 import 'accountant_clients_screen.dart';
 import 'accountants_screen.dart';
 
 /// Ajustes: moneda e idioma (HU-24, HU-25), exportar XLSX e importar
-/// CSV (HU-26, HU-27) y borrar datos (HU-28).
+/// CSV (HU-26, HU-27) y borrar datos (HU-28). Con sesión, arriba van el
+/// perfil y Cerrar sesión (S4-10, HU-31, HU-33).
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -323,6 +325,10 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 28),
+            if (role != null) ...[
+              const AccountSection(),
+              const SizedBox(height: 28),
+            ],
             _SectionLabel(s.preferences),
             Container(
               decoration: BoxDecoration(
