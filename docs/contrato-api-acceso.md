@@ -5,7 +5,7 @@
 
 Este documento fija lo que la API Node.js recibe y responde en el registro y el inicio de sesión, y la forma de **todos** los errores de la API. Node (S3-07, S3-08, S3-09, S4-01, S4-02, S4-19) lo implementa y Flutter (S3-10, S3-11, S3-12, S4-07, S4-08, S4-20) lo consume. Si una tarjeta necesita cambiarlo, el cambio se hace primero aquí, en un PR propio, y se avisa a ambos lados.
 
-La forma de los errores (sección 2) ya está implementada en `backend/src/errors.js` y `backend/src/middleware/errors.js`. `POST /api/auth/register` (S3-07), `POST /api/auth/login` y `GET /api/auth/me` (S3-09), y `POST /api/auth/recover` y `POST /api/auth/reset` (S4-19) ya existen. Las demás rutas de la sección 3 todavía no existen: las crean las tarjetas indicadas en cada una.
+La forma de los errores (sección 2) ya está implementada en `backend/src/errors.js` y `backend/src/middleware/errors.js`. Todas las rutas de la sección 3 ya existen; la tarjeta que creó cada una está en su título y en la sección 4. El recorrido de S4-14 ([revision-contrato-s4-14.md](revision-contrato-s4-14.md)) comprobó que lo que responden coincide con este documento.
 
 ## 1. Reglas generales
 

@@ -1,0 +1,106 @@
+# S4-14 · 2026-12-01 16:18 CST · develop 38bd4d4 · API local, PostgreSQL 16, migraciones 001–007
+## §2 Forma de los errores
+OK    ruta inexistente                                               esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+OK    JSON roto                                                      esperado 400 INVALID_JSON      observado 400 INVALID_JSON
+OK    cuerpo de más de 100 kB                                       esperado 413 PAYLOAD_TOO_LARGE observado 413 PAYLOAD_TOO_LARGE
+## §3.1–3.5 Cuenta y sesión
+OK    register válido, rol pedido se ignora                         esperado 201 -                 observado 201 -
+      user.role = user
+      sin password en la respuesta
+OK    register correo repetido (mayúsculas y espacios)              esperado 409 EMAIL_TAKEN       observado 409 EMAIL_TAKEN
+OK    register inválido                                             esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+      fields: {'name': 'Escribe tu nombre', 'email': 'Escribe un correo válido', 'password': 'La contraseña debe tener al menos 8 caracteres'}
+OK    register de Carla                                              esperado 201 -                 observado 201 -
+OK    register de Beto (otra cuenta user)                            esperado 201 -                 observado 201 -
+OK    login sin password                                             esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    login contraseña incorrecta                                   esperado 401 INVALID_CREDENTIALS observado 401 INVALID_CREDENTIALS
+OK    login correo inexistente                                       esperado 401 INVALID_CREDENTIALS observado 401 INVALID_CREDENTIALS
+      mismo cuerpo en los dos 401
+OK    login correcto                                                 esperado 200 -                 observado 200 -
+      tokenType=Bearer expiresIn=900
+OK    login de Carla (accountant)                                    esperado 200 -                 observado 200 -
+OK    login de Beto                                                  esperado 200 -                 observado 200 -
+OK    me con token                                                   esperado 200 -                 observado 200 -
+OK    me sin token                                                   esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+OK    me con token alterado                                          esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+OK    refresh sin refreshToken                                       esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    refresh inexistente                                            esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+OK    refresh válido                                                esperado 200 -                 observado 200 -
+OK    refresh reusado                                                esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+OK    accessToken anterior al refresh                                esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+## §3.7–3.8 Recuperación
+OK    recover con cuenta                                             esperado 200 -                 observado 200 -
+OK    recover sin cuenta                                             esperado 200 -                 observado 200 -
+      mismo cuerpo
+OK    recover correo mal formado                                     esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    reset con código y contraseña inválidos                     esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+      fields: {'code': 'Escribe el código de 6 dígitos', 'password': 'La contraseña debe tener al menos 8 caracteres'}
+OK    reset tras 5 códigos incorrectos                              esperado 429 TOO_MANY_ATTEMPTS observado 429 TOO_MANY_ATTEMPTS
+## §3.6 Contadores autorizados
+OK    listar permisos (vacío)                                       esperado 200 -                 observado 200 -
+OK    autorizar correo mal formado                                   esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    autorizar a una cuenta user                                    esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+OK    autorizar correo inexistente                                   esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+      mismo cuerpo
+OK    autorizar a Carla                                              esperado 201 -                 observado 201 -
+OK    autorizar a Carla otra vez (mismo permiso)                     esperado 200 -                 observado 200 -
+      mismo grant.id
+OK    contador lista permisos                                        esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+OK    permisos sin sesión                                           esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+## §3.12–3.13 Movimientos e ingresos
+OK    crear movimiento                                               esperado 201 -                 observado 201 -
+OK    crear movimiento inválido                                     esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+      fields: {'amount': 'Escribe un monto válido, por ejemplo 150.50', 'description': 'Escribe una descripción', 'category': 'Elige una categoría', 'date': 'Escribe una fecha válida (AAAA-MM-DD)'}
+OK    listar movimientos                                             esperado 200 -                 observado 200 -
+OK    movimiento de otra cuenta                                      esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+OK    editar movimiento con versión vigente                         esperado 200 -                 observado 200 -
+OK    editar movimiento con versión vieja                           esperado 409 VERSION_CONFLICT  observado 409 VERSION_CONFLICT
+OK    contador en /movements                                         esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+OK    crear ingreso                                                  esperado 201 -                 observado 201 -
+OK    crear ingreso inválido                                        esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    borrar ingreso de otra cuenta                                  esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+OK    borrar ingreso propio                                          esperado 204 -                 observado 204 -
+## §3.14–3.17 Tarjetas, deudas, pagos y vencimientos
+OK    crear tarjeta                                                  esperado 201 -                 observado 201 -
+      available=15499.5 (20000 − 4500.5)
+OK    crear tarjeta inválida                                        esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    tarjeta de otra cuenta                                         esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+OK    pagar tarjeta                                                  esperado 201 -                 observado 201 -
+      usedBalance=4000.5 version=2
+OK    pago mayor que el saldo usado                                  esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+      fields: {'amount': 'El pago no puede ser mayor que el saldo usado'}
+OK    editar tarjeta con versión anterior al pago                   esperado 409 VERSION_CONFLICT  observado 409 VERSION_CONFLICT
+OK    pagar tarjeta de otra cuenta (datos mal)                       esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+OK    historial de pagos de la tarjeta                               esperado 200 -                 observado 200 -
+OK    crear deuda                                                    esperado 201 -                 observado 201 -
+OK    crear deuda inválida                                          esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    liquidar deuda                                                 esperado 201 -                 observado 201 -
+      status=paid remainingBalance=0
+OK    próximos vencimientos                                         esperado 200 -                 observado 200 -
+      upcoming=[{'kind': 'card', 'sourceId': 'a8426350-b067-4f0d-bd06-7a14ab09201b', 'name': 'Oro', 'dueDate': '2026-12-25', 'daysLeft': 24, 'amount': 900, 'paidAmount': 500, 
+OK    vencimientos con fecha mal formada                             esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    contador en /cards                                             esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+OK    contador en /upcoming                                          esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+## §3.10 Consultas del contador
+OK    contador lista clientes                                        esperado 200 -                 observado 200 -
+      clients=[{'id': '8c35c849-62ca-400c-8cfd-72849413e8d1', 'name': 'Ana López', 'email': 'ana.s414@mail.com', 'grantedAt': '2026-1
+OK    contador ve a Ana                                              esperado 200 -                 observado 200 -
+OK    resumen de Ana en dic 2026                                     esperado 200 -                 observado 200 -
+      income=12500 expenses=160 payments=1500 balance=10840
+OK    historial de Ana en dic 2026                                   esperado 200 -                 observado 200 -
+OK    resumen sin mes                                                esperado 400 VALIDATION_FAILED observado 400 VALIDATION_FAILED
+OK    contador intenta escribir                                      esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+OK    cuenta user en /clients                                        esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+OK    Ana revoca a Carla                                             esperado 204 -                 observado 204 -
+OK    revocar otra vez                                               esperado 404 NOT_FOUND         observado 404 NOT_FOUND
+OK    contador tras revocar                                          esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+OK    contador con id mal formado                                    esperado 403 FORBIDDEN         observado 403 FORBIDDEN
+## §3.11 Tipo de cambio
+OK    tipo de cambio sin sesión                                     esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+OK    tipo de cambio sin BANXICO_TOKEN en el servidor                esperado 503 UNAVAILABLE       observado 503 UNAVAILABLE
+## §3.4 Cierre de sesión
+OK    logout                                                         esperado 204 -                 observado 204 -
+OK    me tras logout                                                 esperado 401 UNAUTHENTICATED   observado 401 UNAUTHENTICATED
+OK    logout sin token                                               esperado 204 -                 observado 204 -
+
+Resultado: 77 OK, 0 FALLA
