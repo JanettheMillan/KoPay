@@ -25,8 +25,8 @@ import 'login_screen.dart';
 /// para que la entrada y las guardas usen la misma matriz.
 ///
 /// Cuando la sesión cambia (inicia, se cierra o vence), regresa a la
-/// primera pantalla para que no quede abierta una pantalla del estado
-/// anterior. Sin [SessionProvider] en el árbol (pruebas de las pantallas
+/// primera pantalla y quita los avisos (SnackBar) para que no quede
+/// abierto nada del estado anterior. Sin [SessionProvider] en el árbol (pruebas de las pantallas
 /// financieras), abre [home] directo.
 class SessionGate extends StatefulWidget {
   /// Vista de usuario.
@@ -54,9 +54,12 @@ class _SessionGateState extends State<SessionGate> {
     final status = session.status;
     final role = session.user?.role;
     if (_lastStatus != null && (status != _lastStatus || role != _lastRole)) {
-      // Cierra lo que estaba abierto sobre la pantalla anterior.
+      // Cierra lo que estaba abierto sobre la pantalla anterior y quita sus
+      // avisos, para que la siguiente cuenta no vea los de la anterior
+      // (S5-12, HU-34).
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
         Navigator.of(context).popUntil((route) => route.isFirst);
       });
     }
