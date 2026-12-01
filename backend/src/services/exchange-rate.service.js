@@ -78,6 +78,10 @@ function createExchangeRateService({
     try {
       res = await fetchImpl(BANXICO_URL, {
         headers: { 'Bmx-Token': token, Accept: 'application/json' },
+        // D-13: no seguir redirecciones. `fetch` reenviaría `Bmx-Token` al
+        // servidor nuevo (solo quita `Authorization`); con 'error' la
+        // redirección falla como error de red y la API responde 503.
+        redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
