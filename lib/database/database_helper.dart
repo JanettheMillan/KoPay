@@ -436,25 +436,43 @@ class DatabaseHelper {
   /// para que otra cuenta en el mismo teléfono no los vea: la copia de la
   /// API y los que la API rechazó con `400` al subirlos (S5-19, #105). Lo
   /// que no se subió por falta de red o por un error del servidor se queda
-  /// para subirlo después. Los pagos se quedan: se manejan desde su tarjeta
-  /// o deuda (S5-10, S5-11).
+  /// para subirlo después. Los pagos se quedan: se borran con su tarjeta o
+  /// deuda (S5-11, `clearAccountCards` y `clearAccountDebts`).
   Future<void> clearAccountMovements() async {
     final db = await database;
     await db.transaction((txn) async {
       await _deleteRemoteMovements(txn);
       await _deleteRejected(txn, _movementKind, movementsTable);
+      // Pagos de la API cuya tarjeta o deuda se borró (S5-11): ya no los
+      // borra su dueño, y son de esta cuenta.
+      await txn.rawDelete('''
+        DELETE FROM $movementsTable
+        WHERE type = 'payment' AND card_id IS NULL AND debt_id IS NULL
+          AND id IN (SELECT movement_id FROM $movementRemoteTable)
+      ''');
+      await txn.rawDelete('''
+        DELETE FROM $movementRemoteTable
+        WHERE movement_id NOT IN (SELECT id FROM $movementsTable)
+      ''');
     });
   }
 
   /// Marca el movimiento local [id] como rechazado por la API (`400`).
   Future<void> markMovementRejected(int id) => _markRejected(_movementKind, id);
 
+  /// Borra la copia de los movimientos normales de la API. Los pagos de
+  /// la API también tienen relación en [movementRemoteTable], pero son de
+  /// su tarjeta o deuda (S5-11) y se quedan.
   static Future<void> _deleteRemoteMovements(Transaction txn) async {
     await txn.rawDelete('''
       DELETE FROM $movementsTable
-      WHERE id IN (SELECT movement_id FROM $movementRemoteTable)
+      WHERE type = 'regular'
+        AND id IN (SELECT movement_id FROM $movementRemoteTable)
     ''');
-    await txn.delete(movementRemoteTable);
+    await txn.rawDelete('''
+      DELETE FROM $movementRemoteTable
+      WHERE movement_id NOT IN (SELECT id FROM $movementsTable)
+    ''');
   }
 
   // ── Ingresos ─────────────────────────────────────────────────
@@ -962,10 +980,233 @@ class DatabaseHelper {
           row['local_id'] as int,
       ];
       for (final id in ids) {
+        // Sus pagos son de la misma cuenta (S5-11): se van con ella.
+        await _deletePaymentsOf(txn, column, id);
         await _deleteOwner(txn, table, column, id);
       }
     });
   }
+
+  /// Borra los pagos de la tarjeta o deuda [id] y su relación con la API.
+  static Future<void> _deletePaymentsOf(
+    Transaction txn,
+    String column,
+    int id,
+  ) async {
+    await txn.rawDelete(
+      'DELETE FROM $movementRemoteTable WHERE movement_id IN '
+      "(SELECT id FROM $movementsTable WHERE type = 'payment' "
+      'AND $column = ?)',
+      [id],
+    );
+    await txn.delete(
+      movementsTable,
+      where: "type = 'payment' AND $column = ?",
+      whereArgs: [id],
+    );
+  }
+
+  // ── Pagos de la API (S5-11) ──────────────────────────────────
+
+  /// Pagos de la tarjeta [cardId] que solo existen en el teléfono, del más
+  /// antiguo al más reciente.
+  Future<List<Movement>> getLocalOnlyCardPayments(int cardId) =>
+      _localOnlyPayments('card_id', cardId);
+
+  /// Pagos de la deuda [debtId] que solo existen en el teléfono, del más
+  /// antiguo al más reciente.
+  Future<List<Movement>> getLocalOnlyDebtPayments(int debtId) =>
+      _localOnlyPayments('debt_id', debtId);
+
+  Future<List<Movement>> _localOnlyPayments(String column, int id) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT * FROM $movementsTable '
+      "WHERE type = 'payment' AND $column = ? "
+      'AND id NOT IN (SELECT movement_id FROM $movementRemoteTable) '
+      'ORDER BY date ASC, id ASC',
+      [id],
+    );
+    return rows.map(Movement.fromMap).toList();
+  }
+
+  /// `true` si el pago [movementId] ya está en la API.
+  Future<bool> isRemotePayment(int movementId) async =>
+      await getMovementRemote(movementId) != null;
+
+  /// Guarda en el teléfono un pago que la API registró para la tarjeta
+  /// [cardId], con el saldo y la versión que respondió la API, en una sola
+  /// transacción (§3.16). Si [localId] es de un pago que ya estaba en el
+  /// teléfono, solo lo liga.
+  Future<Movement> saveRemoteCardPayment(
+    int cardId, {
+    required ({String remoteId, int version, Movement movement}) payment,
+    required ({String remoteId, int version, CardModel card}) card,
+    int? localId,
+  }) => _saveRemotePayment(
+    cardsTable,
+    cardRemoteTable,
+    'card_id',
+    cardId,
+    payment,
+    card.card.toMap(),
+    card.version,
+    localId,
+  );
+
+  /// Igual que [saveRemoteCardPayment], con una deuda.
+  Future<Movement> saveRemoteDebtPayment(
+    int debtId, {
+    required ({String remoteId, int version, Movement movement}) payment,
+    required ({String remoteId, int version, DebtModel debt}) debt,
+    int? localId,
+  }) => _saveRemotePayment(
+    debtsTable,
+    debtRemoteTable,
+    'debt_id',
+    debtId,
+    payment,
+    debt.debt.toMap(),
+    debt.version,
+    localId,
+  );
+
+  Future<Movement> _saveRemotePayment(
+    String table,
+    String remoteTable,
+    String column,
+    int ownerId,
+    ({String remoteId, int version, Movement movement}) payment,
+    Map<String, dynamic> owner,
+    int ownerVersion,
+    int? localId,
+  ) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final values = _paymentValues(payment.movement, column, ownerId);
+      final int id;
+      if (localId != null) {
+        id = localId;
+        await txn.update(
+          movementsTable,
+          values,
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      } else {
+        id = await txn.insert(movementsTable, values);
+      }
+      await txn.insert(movementRemoteTable, {
+        'movement_id': id,
+        'remote_id': payment.remoteId,
+        'version': payment.version,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await txn.update(
+        table,
+        Map.of(owner)..remove('id'),
+        where: 'id = ?',
+        whereArgs: [ownerId],
+      );
+      await txn.update(
+        remoteTable,
+        {'version': ownerVersion},
+        where: '$column = ?',
+        whereArgs: [ownerId],
+      );
+      return Movement.fromMap({...values, 'id': id});
+    });
+  }
+
+  /// Pone en el teléfono los pagos de la API de la tarjeta [cardId], en
+  /// una sola transacción: el que ya tenía copia se actualiza en su mismo
+  /// `id`, el nuevo se agrega y el que ya no está en la API se borra. Los
+  /// pagos que solo existen en el teléfono no se tocan.
+  Future<void> mergeRemoteCardPayments(
+    int cardId,
+    List<({String remoteId, int version, Movement movement})> remote,
+  ) => _mergeRemotePayments('card_id', cardId, remote);
+
+  /// Igual que [mergeRemoteCardPayments], con una deuda.
+  Future<void> mergeRemoteDebtPayments(
+    int debtId,
+    List<({String remoteId, int version, Movement movement})> remote,
+  ) => _mergeRemotePayments('debt_id', debtId, remote);
+
+  Future<void> _mergeRemotePayments(
+    String column,
+    int ownerId,
+    List<({String remoteId, int version, Movement movement})> remote,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        'SELECT r.movement_id, r.remote_id FROM $movementRemoteTable r '
+        'JOIN $movementsTable m ON m.id = r.movement_id '
+        "WHERE m.type = 'payment' AND m.$column = ?",
+        [ownerId],
+      );
+      final links = {
+        for (final row in rows)
+          row['remote_id'] as String: row['movement_id'] as int,
+      };
+      final seen = <String>{};
+      for (final r in remote) {
+        seen.add(r.remoteId);
+        final values = _paymentValues(r.movement, column, ownerId);
+        final localId = links[r.remoteId];
+        if (localId != null) {
+          await txn.update(
+            movementsTable,
+            values,
+            where: 'id = ?',
+            whereArgs: [localId],
+          );
+          await txn.update(
+            movementRemoteTable,
+            {'version': r.version},
+            where: 'movement_id = ?',
+            whereArgs: [localId],
+          );
+        } else {
+          final id = await txn.insert(movementsTable, values);
+          await txn.insert(movementRemoteTable, {
+            'movement_id': id,
+            'remote_id': r.remoteId,
+            'version': r.version,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+      for (final entry in links.entries) {
+        if (!seen.contains(entry.key)) {
+          await txn.delete(
+            movementRemoteTable,
+            where: 'movement_id = ?',
+            whereArgs: [entry.value],
+          );
+          await txn.delete(
+            movementsTable,
+            where: 'id = ?',
+            whereArgs: [entry.value],
+          );
+        }
+      }
+    });
+  }
+
+  /// Pago ligado a la tarjeta o deuda local [ownerId], sin `id`.
+  static Map<String, dynamic> _paymentValues(
+    Movement payment,
+    String column,
+    int ownerId,
+  ) =>
+      payment
+          .copyWith(
+            type: MovementType.payment,
+            cardId: column == 'card_id' ? ownerId : null,
+            debtId: column == 'debt_id' ? ownerId : null,
+          )
+          .toMap()
+        ..remove('id');
 
   // ── Pagos (S2-09) ────────────────────────────────────────────
 

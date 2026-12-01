@@ -267,6 +267,10 @@ class MovementProvider extends ChangeNotifier {
     await _reload();
   }
 
+  /// Vuelve a leer los movimientos guardados sin llamar a la API. Lo usan
+  /// tarjetas y deudas cuando su sincronización trae pagos (S5-11).
+  Future<void> refreshFromDatabase() => _reload();
+
   Future<void> _reload() async {
     _movements = await _db.getMovements();
     _loaded = true;

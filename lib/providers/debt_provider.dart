@@ -7,6 +7,7 @@ import '../models/debt_model.dart';
 import '../models/movement_model.dart';
 import '../services/auth_api.dart';
 import '../services/debts_api.dart';
+import '../services/movements_api.dart';
 import '../utils/validators.dart';
 import 'session_provider.dart';
 
@@ -24,16 +25,30 @@ import 'session_provider.dart';
 /// API (`/api/debts`, contrato §3.15) con las mismas reglas que
 /// `CardProvider`: SQLite queda como copia, cada deuda conserva su `id`
 /// local para que sus pagos sigan ligados, al cerrar sesión se borra la
-/// copia (HU-34) y sin red se ve la copia ([offline]). Un pago o su
-/// anulación guarda primero el saldo nuevo en la API; registrar el pago
-/// mismo en la API es de S5-11 (§3.16).
+/// copia (HU-34) y sin red se ve la copia ([offline]).
+///
+/// Los pagos (S5-11, HU-20, HU-21) se registran con
+/// `POST /api/debts/:id/payments` (§3.16), igual que en `CardProvider`: el
+/// pago, el saldo y el estado quedan en una sola transacción de la API, y
+/// al sincronizar se leen los pagos de cada deuda. Anular un pago de una
+/// deuda de la cuenta todavía no se puede (#211).
 class DebtProvider extends ChangeNotifier {
-  DebtProvider({DatabaseHelper? database, DebtsApi? api})
-    : _db = database ?? DatabaseHelper.instance,
-      _api = api;
+  DebtProvider({
+    DatabaseHelper? database,
+    DebtsApi? api,
+    this.onPaymentsChanged,
+  }) : _db = database ?? DatabaseHelper.instance,
+       _api = api;
 
   final DatabaseHelper _db;
   final DebtsApi? _api;
+
+  /// Se llama cuando la sincronización cambió los pagos guardados (S5-11).
+  final VoidCallback? onPaymentsChanged;
+
+  /// Mensaje al anular un pago que ya está en la API (#211).
+  static const String cancelUnavailable =
+      'Todavía no se puede anular un pago guardado en tu cuenta.';
 
   List<DebtModel> _debts = const [];
   bool _isLoading = false;
@@ -122,9 +137,16 @@ class DebtProvider extends ChangeNotifier {
     try {
       for (final local in await _db.getLocalOnlyDebts()) {
         if (account != _accountId) return await _sync();
+        // Con el saldo de antes de sus pagos; los pagos se registran abajo.
+        final paid = (await _db.getLocalOnlyDebtPayments(
+          local.id!,
+        )).fold(0, (sum, p) => sum + _cents(p.absAmount));
+        final before = local.copyWith(
+          remainingBalance: (_cents(local.remainingBalance) + paid) / 100,
+        );
         final RemoteDebt created;
         try {
-          created = await _authorized((t) => _api!.create(t, local));
+          created = await _authorized((t) => _api!.create(t, before));
         } on ApiException catch (e) {
           if (e.status == 400) {
             await _db.markDebtRejected(local.id!);
@@ -138,9 +160,21 @@ class DebtProvider extends ChangeNotifier {
           version: created.version,
         );
       }
+      await _uploadLocalPayments(account);
       final remote = await _authorized(_api!.list);
       if (account != _accountId) return await _sync();
       await _db.mergeRemoteDebts(remote);
+      // Pagos de cada deuda de la cuenta (S5-11).
+      for (final debt in await _db.getDebts()) {
+        final link = await _db.getDebtRemote(debt.id!);
+        if (link == null) continue;
+        final payments = await _authorized(
+          (t) => _api.payments(t, link.remoteId),
+        );
+        if (account != _accountId) return await _sync();
+        await _db.mergeRemoteDebtPayments(debt.id!, payments);
+      }
+      onPaymentsChanged?.call();
       _offline = false;
     } on NetworkException {
       _offline = true;
@@ -238,10 +272,68 @@ class DebtProvider extends ChangeNotifier {
       await _reload();
       return payment;
     }
-    final after = debt.copyWith(
-      remainingBalance: (_cents(debt.remainingBalance) - _cents(amount)) / 100,
+    // Con sesión: la API registra el pago, descuenta el saldo y, si llega a
+    // cero, deja la deuda pagada (§3.16).
+    final ({RemoteMovement payment, RemoteDebt debt}) saved;
+    try {
+      saved = await _authorized(
+        (t) => _api!.pay(
+          t,
+          link.remoteId,
+          amount: amount,
+          date: date ?? DateTime.now(),
+          note: note,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (e.status == 404 || e.status == 400) await sync();
+      rethrow;
+    }
+    final payment = await _db.saveRemoteDebtPayment(
+      debtId,
+      payment: saved.payment,
+      debt: (
+        remoteId: saved.debt.remoteId,
+        version: saved.debt.version,
+        debt: _withStatus(saved.debt.debt),
+      ),
     );
-    return _pushThen(after, link, save);
+    await _reload();
+    return payment;
+  }
+
+  /// Registra en la API los pagos que solo están en el teléfono de las
+  /// deudas de la cuenta, del más antiguo al más reciente. Uno que la API
+  /// rechaza (`400`) se queda en el teléfono.
+  Future<void> _uploadLocalPayments(String? account) async {
+    for (final debt in await _db.getDebts()) {
+      final link = await _db.getDebtRemote(debt.id!);
+      if (link == null) continue;
+      for (final p in await _db.getLocalOnlyDebtPayments(debt.id!)) {
+        if (account != _accountId) return;
+        final ({RemoteMovement payment, RemoteDebt debt}) saved;
+        try {
+          saved = await _authorized(
+            (t) => _api!.pay(
+              t,
+              link.remoteId,
+              amount: p.absAmount,
+              date: p.date,
+              note: p.note,
+            ),
+          );
+        } on ApiException catch (e) {
+          if (e.status == 400) continue;
+          rethrow;
+        }
+        await _db.saveRemoteDebtPayment(
+          debt.id!,
+          payment: saved.payment,
+          debt: saved.debt,
+          localId: p.id,
+        );
+      }
+    }
   }
 
   /// Anula el pago [paymentId] de la deuda (D-10).
@@ -255,25 +347,17 @@ class DebtProvider extends ChangeNotifier {
   /// Lanza [ArgumentError] si el pago no existe o ya no está ligado a su
   /// deuda. En ese caso no cambia nada.
   Future<void> cancelPayment(int paymentId) async {
-    if (!isRemote) {
-      await _db.cancelPayment(paymentId);
-      await _reload();
-      return;
+    if (isRemote) {
+      final payment = await _db.getMovement(paymentId);
+      final debtId = payment?.debtId;
+      // La API todavía no puede anular un pago (#211).
+      if (await _db.isRemotePayment(paymentId) ||
+          (debtId != null && await _link(debtId) != null)) {
+        throw const ValidationException(cancelUnavailable);
+      }
     }
-    final payment = await _db.getMovement(paymentId);
-    final debtId = payment?.isPayment == true ? payment!.debtId : null;
-    final debt = debtId == null ? null : await _db.getDebt(debtId);
-    final link = debt == null ? null : await _link(debt.id);
-    if (link == null) {
-      await _db.cancelPayment(paymentId);
-      await _reload();
-      return;
-    }
-    final after = debt!.copyWith(
-      remainingBalance:
-          (_cents(debt.remainingBalance) + _cents(payment!.absAmount)) / 100,
-    );
-    await _pushThen(after, link, () => _db.cancelPayment(paymentId));
+    await _db.cancelPayment(paymentId);
+    await _reload();
   }
 
   /// Pagos registrados a la deuda [debtId], del más reciente al más

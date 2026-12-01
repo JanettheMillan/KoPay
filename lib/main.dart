@@ -86,12 +86,22 @@ void main() {
         ),
         // Tarjetas y deudas: con sesión de usuario van a la API (S5-10);
         // sin sesión, solo a SQLite.
+        // Sus pagos también vienen de la API (S5-11): al sincronizarlos,
+        // Movimientos e Inicio los vuelven a leer.
         ChangeNotifierProxyProvider<SessionProvider, CardProvider>(
-          create: (_) => CardProvider(api: HttpCardsApi())..load(),
+          create: (context) => CardProvider(
+            api: HttpCardsApi(),
+            onPaymentsChanged: () =>
+                context.read<MovementProvider>().refreshFromDatabase(),
+          )..load(),
           update: (_, session, cards) => cards!..bindSession(session),
         ),
         ChangeNotifierProxyProvider<SessionProvider, DebtProvider>(
-          create: (_) => DebtProvider(api: HttpDebtsApi())..load(),
+          create: (context) => DebtProvider(
+            api: HttpDebtsApi(),
+            onPaymentsChanged: () =>
+                context.read<MovementProvider>().refreshFromDatabase(),
+          )..load(),
           update: (_, session, debts) => debts!..bindSession(session),
         ),
         ChangeNotifierProvider(create: (_) => CategoryProvider()..load()),
