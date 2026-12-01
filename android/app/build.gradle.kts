@@ -8,6 +8,18 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Llave de firma del APK de entrega (S5-16, #102). `android/key.properties`
+// y el `.jks` no se suben al repo (ver android/.gitignore y el manual §12).
+// Sin ese archivo, el release se firma con la llave de debug para que
+// `flutter run --release` siga funcionando en las máquinas del equipo; ese
+// APK no sirve para la entrega.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+val hasReleaseKey = keystorePropertiesFile.exists()
+if (hasReleaseKey) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace = "com.kodisof.kopay"
     compileSdk = flutter.compileSdkVersion
