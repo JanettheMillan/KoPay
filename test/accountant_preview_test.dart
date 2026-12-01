@@ -96,15 +96,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('UI-CON-01 · HU-39 · Ajustes abre la maqueta y la lista de '
-        'clientes avisa que son datos de ejemplo', (tester) async {
+    // Desde S4-12 la maqueta ya no se abre desde Ajustes (HU-37): la vista
+    // de contador es la entrada de ese rol.
+    testWidgets('UI-CON-01 · HU-39 · la maqueta de clientes avisa que son '
+        'datos de ejemplo', (tester) async {
       await open(tester, const Scaffold(body: SettingsScreen()));
-      await tester.scrollUntilVisible(
+      expect(
         find.byKey(const Key('settings-accountant-preview')),
-        200,
-        scrollable: find.byType(Scrollable).first,
+        findsNothing,
       );
-      await tester.tap(find.byKey(const Key('settings-accountant-preview')));
+      openAccountantPreview(
+        tester.element(find.byKey(const Key('settings-title'))),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text(AppStrings.es.clientsTitle), findsOneWidget);

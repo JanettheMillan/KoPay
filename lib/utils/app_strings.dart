@@ -63,8 +63,6 @@ class AppStrings {
     required this.dataDeleted,
     required this.deleteDataError,
     required this.accountantSection,
-    required this.accountantPreview,
-    required this.accountantPreviewValue,
     required this.sampleBanner,
     required this.clientsTitle,
     required this.authorizedOn,
@@ -182,6 +180,7 @@ class AppStrings {
     required this.logoutTitle,
     required this.logoutBody,
     required this.logoutError,
+    required this.accountTitle,
   });
 
   final String navHome;
@@ -247,8 +246,6 @@ class AppStrings {
 
   // Maqueta de la vista de contador con datos de ejemplo (S2-19).
   final String accountantSection;
-  final String accountantPreview;
-  final String accountantPreviewValue;
   final String sampleBanner;
   final String clientsTitle;
   final String authorizedOn;
@@ -380,6 +377,8 @@ class AppStrings {
   final String logoutTitle;
   final String logoutBody;
   final String logoutError;
+  // Cuenta del contador (S4-12, HU-37).
+  final String accountTitle;
 
   /// Aviso del contador cuando la persona le retiró el acceso (S5-09).
   final String clientAccessRevoked;
@@ -448,8 +447,6 @@ class AppStrings {
     dataDeleted: 'Datos borrados',
     deleteDataError: 'No se pudieron borrar los datos. No se borró nada.',
     accountantSection: 'CONTADOR',
-    accountantPreview: 'Vista de contador',
-    accountantPreviewValue: 'Maqueta',
     sampleBanner:
         'Maqueta con datos de ejemplo. No está conectada a cuentas reales.',
     clientsTitle: 'Clientes autorizados',
@@ -574,6 +571,7 @@ class AppStrings {
     logoutBody:
         'Para volver a ver tus datos tendrás que iniciar sesión otra vez.',
     logoutError: 'No se pudo cerrar la sesión. Intenta otra vez.',
+    accountTitle: 'Cuenta',
   );
 
   static const AppStrings en = AppStrings._(
@@ -633,8 +631,6 @@ class AppStrings {
     dataDeleted: 'Data deleted',
     deleteDataError: 'Could not delete the data. Nothing was deleted.',
     accountantSection: 'ACCOUNTANT',
-    accountantPreview: 'Accountant view',
-    accountantPreviewValue: 'Mock-up',
     sampleBanner: 'Mock-up with sample data. Not connected to real accounts.',
     clientsTitle: 'Authorized clients',
     authorizedOn: 'Authorized on {a}',
@@ -758,6 +754,7 @@ class AppStrings {
     logoutTitle: 'Sign out?',
     logoutBody: 'You will need to sign in again to see your data.',
     logoutError: 'Could not sign out. Please try again.',
+    accountTitle: 'Account',
   );
 
   /// Reemplaza `{a}`, `{b}`, `{c}`, `{d}` de [template] por [values].

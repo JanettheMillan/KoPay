@@ -20,7 +20,6 @@ import '../utils/format_utils.dart';
 import '../utils/route_policy.dart';
 import '../widgets/account_section.dart';
 import '../widgets/ui_kit.dart';
-import 'accountant_clients_screen.dart';
 import 'accountants_screen.dart';
 
 /// Ajustes: moneda e idioma (HU-24, HU-25), exportar XLSX e importar
@@ -393,38 +392,27 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 28),
-            _SectionLabel(s.accountantSection),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
+            // Solo con sesión de usuario y la API de contadores disponible
+            // (S4-11, HU-38, HU-41). La vista de contador ya no se abre
+            // desde aquí: es la entrada del rol contador (S4-12, HU-37).
+            if (canManageAccountants) ...[
+              const SizedBox(height: 28),
+              _SectionLabel(s.accountantSection),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _SettingRow(
+                  key: const Key('settings-accountants'),
+                  icon: Icons.verified_user_outlined,
+                  label: s.accountantsTitle,
+                  value: '',
+                  onTap: () => openAccountants(context),
+                ),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  // Solo con sesión de usuario y la API de contadores
-                  // disponible (S4-11, HU-38, HU-41).
-                  if (canManageAccountants) ...[
-                    _SettingRow(
-                      key: const Key('settings-accountants'),
-                      icon: Icons.verified_user_outlined,
-                      label: s.accountantsTitle,
-                      value: '',
-                      onTap: () => openAccountants(context),
-                    ),
-                    Divider(height: 1, indent: 56, color: AppColors.hair),
-                  ],
-                  _SettingRow(
-                    key: const Key('settings-accountant-preview'),
-                    icon: Icons.badge_outlined,
-                    label: s.accountantPreview,
-                    value: s.accountantPreviewValue,
-                    onTap: () => openAccountantPreview(context),
-                  ),
-                ],
-              ),
-            ),
+            ],
           ],
         ),
       ),

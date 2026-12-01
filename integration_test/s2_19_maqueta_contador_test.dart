@@ -1,7 +1,8 @@
 // S2-19 · Maqueta de la vista de contador en la app real (HU-39, HU-40,
 // HU-42).
 //
-// Corre la app a 390 × 844 pt: entra desde Ajustes, elige un cliente de
+// Corre la app a 390 × 844 pt: abre la maqueta (desde S4-12 ya no hay
+// entrada en Ajustes; es la vista del rol contador), elige un cliente de
 // ejemplo, cambia el periodo, abre el historial y repite en inglés.
 // Guarda una captura por paso y registra cualquier desborde. No escribe
 // registros; deja el idioma en español al terminar.
@@ -22,6 +23,7 @@ import 'package:kopay/providers/category_provider.dart';
 import 'package:kopay/providers/income_provider.dart';
 import 'package:kopay/providers/movement_provider.dart';
 import 'package:kopay/providers/settings_provider.dart';
+import 'package:kopay/screens/accountant_clients_screen.dart';
 import 'package:kopay/utils/format_utils.dart';
 import 'package:provider/provider.dart';
 
@@ -61,6 +63,14 @@ void main() {
 
   Future<void> back(WidgetTester tester) async {
     await tester.pageBack();
+    await tester.pumpAndSettle();
+  }
+
+  /// Abre la maqueta sobre Ajustes con los clientes de ejemplo.
+  Future<void> openPreview(WidgetTester tester) async {
+    openAccountantPreview(
+      tester.element(find.byKey(const Key('settings-title'))),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -111,15 +121,13 @@ void main() {
 
     await openApp(tester);
 
-    // 1. Entrada en Ajustes.
+    // 1. Ajustes del usuario ya no abre la vista de contador (S4-12).
     await goTo(tester, 'Ajustes');
-    await tester.ensureVisible(
-      find.byKey(const Key('settings-accountant-preview')),
-    );
-    await shot(tester, '1-ajustes-entrada');
+    expect(find.byKey(const Key('settings-accountant-preview')), findsNothing);
+    await shot(tester, '1-ajustes-sin-entrada');
 
     // 2. Clientes autorizados con el aviso de ejemplo.
-    await tapKey(tester, 'settings-accountant-preview');
+    await openPreview(tester);
     expect(find.byKey(const Key('sample-data-banner')), findsOneWidget);
     await shot(tester, '2-clientes');
 
@@ -144,7 +152,7 @@ void main() {
     await back(tester);
     await tapKey(tester, 'settings-language');
     await tapKey(tester, 'language-en');
-    await tapKey(tester, 'settings-accountant-preview');
+    await openPreview(tester);
     expect(find.text('Authorized clients'), findsOneWidget);
     await shot(tester, '6-clientes-en');
     await tapKey(tester, 'client-ejemplo-2');
