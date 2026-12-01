@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data/accountant_sample_data.dart';
+import '../providers/session_provider.dart';
 import '../services/accountant_data.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
 import '../utils/format_utils.dart';
+import '../widgets/account_section.dart';
 import '../widgets/sample_data_banner.dart';
 import 'accountant_summary_screen.dart';
 
@@ -23,7 +26,11 @@ Future<void> openAccountantPreview(BuildContext context) {
 /// Con sesión de contador, [data] lee `GET /api/clients`: solo aparecen
 /// las personas con permiso vigente. La lista se vuelve a leer al regresar
 /// de un cliente, así que quien revocó ya no aparece (HU-41). En la
-/// maqueta de Ajustes, [data] son los clientes de ejemplo.
+/// maqueta, [data] son los clientes de ejemplo.
+///
+/// Es la primera pantalla del rol contador (S4-12, HU-37): no tiene
+/// navegación inferior, Ajustes ni botones para crear, editar o borrar.
+/// Con sesión, el botón de cuenta abre el perfil y Cerrar sesión (S4-10).
 class AccountantClientsScreen extends StatefulWidget {
   final AccountantData data;
 
@@ -71,6 +78,18 @@ class _AccountantClientsScreenState extends State<AccountantClientsScreen> {
         foregroundColor: AppColors.text,
         elevation: 0,
         title: Text(s.clientsTitle),
+        actions: [
+          if (!widget.data.isSample &&
+              context.select<SessionProvider?, bool>((p) => p?.user != null))
+            IconButton(
+              key: const Key('clients-account'),
+              tooltip: s.accountTitle,
+              icon: const Icon(Icons.account_circle_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+              ),
+            ),
+        ],
       ),
       body: RefreshIndicator(
         color: AppColors.green,
@@ -191,6 +210,32 @@ class _ClientRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Cuenta del contador (S4-12): perfil, estados de sesión y Cerrar sesión,
+/// con la misma sección que Ajustes del usuario (S4-10). Al cerrar sesión,
+/// `SessionGate` cierra esta pantalla y abre Iniciar sesión.
+class AccountScreen extends StatelessWidget {
+  const AccountScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    return Scaffold(
+      key: const Key('account-screen'),
+      backgroundColor: AppColors.bg,
+      appBar: AppBar(
+        backgroundColor: AppColors.bg,
+        foregroundColor: AppColors.text,
+        elevation: 0,
+        title: Text(s.accountTitle),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        children: const [AccountSection()],
       ),
     );
   }
