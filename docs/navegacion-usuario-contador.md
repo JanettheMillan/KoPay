@@ -113,6 +113,8 @@ flowchart TD
 
 > **Implementado (S4-12, [#78](https://github.com/JanettheMillan/KoPay/issues/78)):** Clientes autorizados es la primera pantalla del rol contador, sin navegación inferior, Ajustes ni botones para crear, editar o borrar. El botón de cuenta de la barra abre **Cuenta** (`AccountScreen` en `accountant_clients_screen.dart`), con el perfil, los estados de sesión y **Cerrar sesión** de S4-10 (`lib/widgets/account_section.dart`). La entrada "Vista de contador · Maqueta" ya no está en Ajustes del usuario. La maqueta sigue en `openAccountantPreview` solo para las pruebas de S2-19. Pruebas: `test/accountant_view_test.dart` (VCO-01 a VCO-06) e `integration_test/s4_12_vista_contador_test.dart`.
 
+> **Comprobado de punta a punta (S5-12, [#98](https://github.com/JanettheMillan/KoPay/issues/98)):** con los dos roles en la app completa, la persona autoriza en Ajustes → Contadores autorizados (con el diálogo de consentimiento), el contador la ve en Clientes, su resumen coincide con Inicio de la persona (ingresos, gastos y pagos de tarjeta, S5-11) y, al revocar, la persona sale de la lista y la siguiente consulta muestra "Acceso retirado". Al cambiar de sesión se quitan también los avisos de la cuenta anterior. Pruebas: `test/contador_flujo_completo_test.dart` (FLC-01 a FLC-06), `test/e2e_contador_api_test.dart` (E2E-CON-01 a 04, contra la API real) e `integration_test/s5_12_panel_contador_test.dart`.
+
 ### Reglas de la vista de contador
 
 - El mes elegido en el resumen se conserva al abrir el historial.
