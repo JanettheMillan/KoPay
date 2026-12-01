@@ -263,11 +263,9 @@ describe('Servicio externo con conexiones reales', () => {
     expect(banxico.peticiones).toHaveLength(2);
   });
 
-  // FXN-09 falla por D-13: `fetch` sigue las redirecciones y reenvía el
-  // encabezado `Bmx-Token` a otro servidor (solo quita `Authorization`).
-  // Se omite sin cambiar el resultado esperado; al corregir D-13 se quita
-  // `skip`.
-  test.skip('FXN-09 · HU-35 · una redirección no lleva el token a otro servidor', async () => {
+  // FXN-09 cubre D-13 (#249): `fetch` seguía las redirecciones y reenviaba
+  // `Bmx-Token` a otro servidor. Ahora el servicio usa `redirect: 'error'`.
+  test('FXN-09 · HU-35 · una redirección no lleva el token a otro servidor', async () => {
     await iniciar();
     banxico.modo = (_req, res) => {
       res.writeHead(302, { Location: `http://127.0.0.1:${otro.puerto}/robado` });
