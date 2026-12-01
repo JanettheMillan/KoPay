@@ -72,9 +72,6 @@ void main() {
 
       expect(url.host, isNot(endsWith('.invalid')));
     },
-    skip:
-        'Pendiente: el dominio sale del despliegue en Railway (#189). '
-        'Quitar este skip al ponerlo en config/prod.json.',
   );
 
   test(
