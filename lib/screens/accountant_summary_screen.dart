@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/accountant_client.dart';
 import '../services/accountant_data.dart';
+import '../services/backup_platform.dart';
+import '../services/client_report.dart';
 import '../services/auth_api.dart';
 import '../utils/app_colors.dart';
 import '../utils/app_strings.dart';
@@ -118,6 +120,40 @@ class _AccountantSummaryScreenState extends State<AccountantSummaryScreen> {
     if (revoked == true) await _revoked(notified: true);
   }
 
+  bool _exporting = false;
+
+  /// Descarga el reporte del mes: pide los movimientos a la API (con el
+  /// mismo guardia de permiso), arma el XLSX y lo comparte. No cambia nada
+  /// del cliente (HU-42).
+  Future<void> _downloadReport(PeriodSummary summary) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final s = AppStrings.read(context);
+    final month = _month;
+    try {
+      final movements = await widget.data.movements(widget.client.id, month);
+      final bytes = ClientReport.buildXlsx(
+        client: widget.client,
+        month: month,
+        summary: summary,
+        movements: movements,
+        generatedAt: DateTime.now(),
+      );
+      await BackupPlatform.instance.shareXlsx(
+        bytes,
+        ClientReport.fileName(widget.client, month),
+      );
+      messenger.showSnackBar(SnackBar(content: Text(s.reportReady)));
+    } on ClientAccessRevoked {
+      await _revoked();
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(content: Text(s.reportError)));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -178,7 +214,13 @@ class _AccountantSummaryScreenState extends State<AccountantSummaryScreen> {
                   onRetry: _retry,
                 );
               }
-              return _Totals(summary: summary, onViewMovements: _openHistory);
+              return _Totals(
+                summary: summary,
+                onViewMovements: _openHistory,
+                onDownloadReport: widget.data.isSample || _exporting
+                    ? null
+                    : () => _downloadReport(summary),
+              );
             },
           ),
         ],
@@ -192,7 +234,14 @@ class _Totals extends StatelessWidget {
   final PeriodSummary summary;
   final VoidCallback onViewMovements;
 
-  const _Totals({required this.summary, required this.onViewMovements});
+  /// `null` deshabilita el botón (maqueta o mientras se genera).
+  final VoidCallback? onDownloadReport;
+
+  const _Totals({
+    required this.summary,
+    required this.onViewMovements,
+    required this.onDownloadReport,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -257,7 +306,7 @@ class _Totals extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
           child: OutlinedButton.icon(
             key: const Key('summary-view-movements'),
             style: OutlinedButton.styleFrom(
@@ -268,6 +317,20 @@ class _Totals extends StatelessWidget {
             icon: const Icon(Icons.receipt_long_outlined, size: 18),
             label: Text(s.viewMovements),
             onPressed: onViewMovements,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: FilledButton.icon(
+            key: const Key('summary-download-report'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.green,
+              foregroundColor: AppColors.bg,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: Text(s.downloadReport),
+            onPressed: onDownloadReport,
           ),
         ),
       ],
