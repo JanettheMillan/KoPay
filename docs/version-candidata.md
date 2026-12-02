@@ -154,7 +154,7 @@ No hay defectos abiertos. [#211](https://github.com/JanettheMillan/KoPay/issues/
 ### Limitaciones de la candidata (sin issue de defecto)
 
 1. **Anular un pago guardado en la cuenta (#211).** El contrato ya define la ruta (DELETE /api/cards/:id/payments/:paymentId y la de deudas, §3.16.1), pero **la API y la app todavía no la implementan**, y no hay una tarjeta de seguimiento abierta. Con sesión iniciada, la app avisa «Todavía no se puede anular un pago guardado en tu cuenta»; es deliberado y lo vigilan RCD-07 y UIR-07. Sin sesión, anular un pago sigue funcionando y devuelve el saldo (D-10).
-2. **Próximos pagos sin pantalla (H-01, HU-18 y HU-23).** `computeUpcoming` pasa sus pruebas y la API responde `/api/upcoming`, pero ninguna pantalla de la app los muestra. El manual dice que dependía de S5-11, que ya se mergeó sin esa pantalla.
+2. **Próximos pagos sin pantalla (H-01, HU-18 y HU-23).** `computeUpcoming` pasa sus pruebas y la API responde `/api/upcoming`, pero ninguna pantalla de la app los muestra. El manual dice que dependía de S5-11, que ya se mergeó sin esa pantalla. **Atendido después de esta consolidación:** Inicio tiene el resumen "Próximos pagos" y la pantalla con la lista (UI-PROX-01 a 05, [capturas](evidencias/capturas-2026-12-01/README.md)).
 3. **El tipo de cambio no está en la app (HU-35).** Solo existe la API; no hay pantalla ni consulta en `lib/`.
 4. **Sin dispositivos reales.** No se probó en iPhone ni en un Android físico, ni la sincronización en dos teléfonos reales.
 5. **UT-30 omitido:** no existe la función de fecha relativa.

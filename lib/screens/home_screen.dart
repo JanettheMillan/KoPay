@@ -12,6 +12,7 @@ import '../widgets/cards_section.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/debts_section.dart';
 import '../widgets/move_row.dart';
+import '../widgets/upcoming_section.dart';
 import 'movements_screen.dart' show HistoryEntry, buildHistory;
 
 /// Inicio: balance, ingresos, gastos y movimientos del mes elegido.
@@ -83,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onMonthChange: _changeMonth,
               ),
               _MovementsSection(moves: monthMoves),
+              const UpcomingSection(),
               const CardsSection(),
               const DebtsSection(),
             ],

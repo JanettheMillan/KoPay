@@ -78,6 +78,16 @@ class AppStrings {
     required this.debtPaid,
     required this.debtPending,
     required this.debtOverdue,
+    required this.upcomingHeader,
+    required this.noUpcoming,
+    required this.upcomingDueToday,
+    required this.upcomingDueTomorrow,
+    required this.upcomingDueIn,
+    required this.upcomingCovered,
+    required this.upcomingUrgent,
+    required this.upcomingTitle,
+    required this.upcomingSummary,
+    required this.upcomingAllCovered,
     required this.debtTitle,
     required this.newDebt,
     required this.editDebt,
@@ -264,6 +274,18 @@ class AppStrings {
   final String debtPaid;
   final String debtPending;
   final String debtOverdue;
+
+  // Próximos pagos en Inicio (HU-18, HU-23).
+  final String upcomingHeader;
+  final String noUpcoming;
+  final String upcomingDueToday;
+  final String upcomingDueTomorrow;
+  final String upcomingDueIn;
+  final String upcomingCovered;
+  final String upcomingUrgent;
+  final String upcomingTitle;
+  final String upcomingSummary;
+  final String upcomingAllCovered;
   final String debtTitle;
   final String newDebt;
   final String editDebt;
@@ -466,6 +488,16 @@ class AppStrings {
     debtPaid: 'Pagada',
     debtPending: 'Pendiente',
     debtOverdue: 'Vencida',
+    upcomingHeader: 'PRÓXIMOS PAGOS',
+    noUpcoming: 'No tienes pagos próximos.',
+    upcomingDueToday: 'Vence hoy · {a}',
+    upcomingDueTomorrow: 'Vence mañana · {a}',
+    upcomingDueIn: 'Vence en {a} días · {b}',
+    upcomingCovered: 'Cubierto',
+    upcomingUrgent: 'Urgente',
+    upcomingTitle: 'Próximos pagos',
+    upcomingSummary: '{a} por pagar · el próximo vence el {b}',
+    upcomingAllCovered: 'Todo cubierto en este periodo',
     debtTitle: 'Deuda',
     newDebt: 'Nueva deuda',
     editDebt: 'Editar deuda',
@@ -650,6 +682,16 @@ class AppStrings {
     debtPaid: 'Paid',
     debtPending: 'Pending',
     debtOverdue: 'Overdue',
+    upcomingHeader: 'UPCOMING PAYMENTS',
+    noUpcoming: 'No upcoming payments.',
+    upcomingDueToday: 'Due today · {a}',
+    upcomingDueTomorrow: 'Due tomorrow · {a}',
+    upcomingDueIn: 'Due in {a} days · {b}',
+    upcomingCovered: 'Covered',
+    upcomingUrgent: 'Urgent',
+    upcomingTitle: 'Upcoming payments',
+    upcomingSummary: '{a} to pay · next due {b}',
+    upcomingAllCovered: 'All covered this period',
     debtTitle: 'Debt',
     newDebt: 'New debt',
     editDebt: 'Edit debt',

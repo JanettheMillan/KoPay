@@ -21,6 +21,7 @@ Registra los cambios al alcance, a los requisitos o al plan después de aprobars
 | CC-08 | 1 dic 2026 | La API no sigue redirecciones de Banxico | D-13: el token se reenviaba a otro servidor | Servicio de tipo de cambio | [#249](https://github.com/JanettheMillan/KoPay/issues/249), [#250](https://github.com/JanettheMillan/KoPay/pull/250) |
 | CC-09 | 1 dic 2026 | Se define cómo anular un pago guardado en la API (`DELETE …/payments/:paymentId`) | Completar D-10 con la API | Contrato §3.16.1; falta implementar | [#211](https://github.com/JanettheMillan/KoPay/issues/211), [#252](https://github.com/JanettheMillan/KoPay/pull/252) |
 | CC-10 | 1 dic 2026 | En el resumen del contador, "Pagos de tarjeta" pasa a "Pagos de tarjetas y deudas" | La cifra ya sumaba ambos pagos; solo el texto era impreciso | Texto en español e inglés | [captura](evidencias/capturas-2026-12-01/contador-resumen-etiqueta-corregida.png) |
+| CC-11 | 1 dic 2026 | Inicio muestra "Próximos pagos": un resumen que abre la lista de compromisos de tarjetas y deudas | H-01 de S5-15 (#256): el cálculo existía pero ninguna pantalla lo mostraba (HU-18, HU-23) | Sección en Inicio y pantalla nueva | [captura](evidencias/capturas-2026-12-01/proximos-pagos.png) |
 
 ## 2. Cambios descartados o que quedan fuera
 

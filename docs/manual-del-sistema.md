@@ -45,22 +45,22 @@ Las 42 historias de usuario están en [historias-de-usuario.md](historias-de-usu
 
 ## 2. Estado actual
 
-| Módulo | Historias | Estado en `develop` |
+| Módulo | Historias | Estado en `develop` (1 de diciembre de 2026) |
 | :--- | :--- | :--- |
-| Gastos, entradas, ingresos, historial, resumen del mes | HU-01 a HU-09, HU-29 | ✅ Funciona con SQLite. Eliminar con confirmación (#185). El resumen separa los pagos de los gastos (HU-09, #193). |
+| Gastos, entradas, ingresos, historial, resumen del mes | HU-01 a HU-09, HU-29 | ✅ En SQLite y, con sesión, en la API (S5-01, S5-02, S5-07, S5-08). Eliminar con confirmación (#185). El resumen separa los pagos de los gastos (HU-09, #193). |
 | Categorías | HU-10 a HU-12 | ✅ Selector con búsqueda, alta, renombrado y borrado. |
-| Tarjetas | HU-13 a HU-17 | ✅ Alta, detalle, edición, borrado y pagos. |
-| Deudas | HU-19 a HU-22 | ✅ Alta, detalle, edición, borrado, pagos y liquidación. |
-| Próximos pagos | HU-18, HU-23 | ✅ Cálculo (S2-12). La pantalla depende de S5-11. |
+| Tarjetas | HU-13 a HU-17 | ✅ Alta, detalle, edición, borrado y pagos, también en la API (S5-04, S5-05, S5-10, S5-11). |
+| Deudas | HU-19 a HU-22 | ✅ Alta, detalle, edición, borrado, pagos y liquidación, también en la API. |
+| Próximos pagos | HU-18, HU-23 | ✅ Cálculo (S2-12), `/api/upcoming` (S5-05) y, en Inicio, el resumen "Próximos pagos" con su pantalla (UI-PROX-01 a 05). |
 | Moneda, idioma, respaldo XLSX, importación CSV, borrar datos | HU-24 a HU-28 | ✅ En Ajustes. |
-| Registro de cuenta | HU-30 | ✅ API (S3-07, S3-08) y pantalla Flutter (S3-10). |
-| Inicio y cierre de sesión, renovación | HU-31, HU-33 | ✅ API con JWT y renovación (S3-09, S4-01, S4-02). Cliente HTTP y sesión guardada en Flutter (S4-07, S4-08). *Pendiente:* pantalla de login (S3-11) y navegación con sesión (S3-12). |
-| Recuperar acceso | HU-32 | ✅ API (S4-19). *Pendiente:* pantalla (S4-20). |
-| Protección por cuenta y roles | HU-34, HU-37 | ✅ RBAC en la API (S4-04). *Pendiente:* rutas financieras protegidas (S4-03) y guardas en Flutter (S4-09). |
-| Autorizar, revocar y consultar contador | HU-38 a HU-42 | ✅ API (S3-06, S4-05, S4-06). Maqueta Flutter con datos de ejemplo (S2-19). *Pendiente:* pantallas reales (S4-11, S4-12, S5-12) y consulta financiera (S5-03). |
-| Servicio externo | HU-35 | ✅ Tipo de cambio FIX de Banxico en la API (S5-06). |
-| Sincronizar dispositivos | HU-36 | *Pendiente:* API financiera (S5-01 a S5-05) y conexión Flutter (S5-07 a S5-11, S5-19). |
-| APK de entrega | — | *Pendiente:* S5-16 (ver la sección 12). |
+| Registro de cuenta | HU-30 | ✅ API (S3-07, S3-08) y pantalla (S3-10). |
+| Inicio y cierre de sesión, renovación | HU-31, HU-33 | ✅ API con JWT y renovación (S3-09, S4-01, S4-02). Pantallas, sesión guardada y entrada según la sesión (S3-11, S3-12, S4-07, S4-08, S4-10). |
+| Recuperar acceso | HU-32 | ✅ API (S4-19) y pantalla (S4-20). Probado de punta a punta en S5-20. |
+| Protección por cuenta y roles | HU-34, HU-37 | ✅ RBAC y rutas protegidas en la API (S4-03, S4-04) y guardas en Flutter (S4-09). Probado en S4-17 y S4-18. |
+| Autorizar, revocar y consultar contador | HU-38 a HU-42 | ✅ API (S3-06, S4-05, S4-06, S5-03) y pantallas reales (S4-11, S4-12, S5-09, S5-12). |
+| Servicio externo | HU-35 | ⚠️ Tipo de cambio FIX de Banxico en la API (S5-06), publicado en Railway. La app no tiene pantalla para mostrarlo. |
+| Sincronizar dispositivos | HU-36 | ✅ Copia local con `version` y `409` (S5-07 a S5-11, S5-19). Probado en S5-20. |
+| APK de entrega | — | ✅ APK 1.0.0 firmado (`com.kodisof.kopay`), probado en emulador Android 15 (S5-16). El APK final sale de `main` con `v1.0.0` (S5-17). |
 
 ## 3. Arquitectura
 
@@ -257,7 +257,7 @@ Todas las rutas están bajo `/api`, con JSON en UTF-8. El contrato completo est�
 **Sesión:**
 - El `accessToken` es un JWT HS256 que vence en 15 minutos. Se envía como `Authorization: Bearer <accessToken>`.
 - El `refreshToken` vence en 30 días y sirve una sola vez.
-- *Pendiente:* las rutas financieras (S5-01 a S5-05) detrás de S4-03.
+- Las rutas financieras (S5-01 a S5-05) están detrás de S4-03: el dueño siempre es la cuenta de la sesión.
 
 ## 9. Datos: SQLite y PostgreSQL
 
@@ -317,9 +317,9 @@ Responsables: Rubén en S5-16 (#102), S5-18 (#104) y el despliegue (#189). Janet
 | 2 | **Identidad:** cambiar `applicationId` y `namespace` de `com.example.kopay` a uno propio (acordado: **`com.kodisof.kopay`**, el mismo en el `PRODUCT_BUNDLE_IDENTIFIER` de iOS). También hay que mover `MainActivity.kt` de `kotlin/com/example/kopay/` a `kotlin/com/kodisof/kopay/` y cambiar su `package`; si solo se cambia el gradle, la app se cierra al abrir porque no encuentra la Activity. Cambiar también `android:label` a `KoPay`. Todo esto va **antes** de la primera firma: una vez firmado el primer APK el id ya no se cambia, porque un id distinto es otra app y no actualiza la anterior. | *Hecho* en S5-16 (#102): Android e iOS usan `com.kodisof.kopay` y el nombre visible es `KoPay`. |
 | 3 | **Firma:** generar el keystore con `keytool`, crear `android/key.properties` y usar `signingConfigs.release` en `android/app/build.gradle.kts`. Hoy el release se firma con la llave de debug. | *Hecho* en S5-16: `build.gradle.kts` firma con `signingConfigs.release` cuando existe `android/key.properties`; si no existe, usa la de debug (ese APK no sirve para la entrega). La llave la tiene Rubén (alias `kopay`, RSA 2048, vence en 2054). |
 | 4 | **Resguardo:** agregar `android/key.properties`, `*.jks` y `*.keystore` al `.gitignore`. Guardar el `.jks` fuera del repo, con respaldo, y las contraseñas en un gestor. Si se pierde la llave, no se pueden publicar actualizaciones. | *Hecho*: `key.properties`, `*.jks` y `*.keystore` ya están en `android/.gitignore`. Falta el respaldo con Janette, por privado. |
-| 5 | **Ambientes:** `config/dev.json` y `config/prod.json` con `API_URL` y compilar con `--dart-define-from-file`. En producción, `https`. | *Hecho* por Cisco, **salvo el dominio**: `config/prod.json` espera el dominio https del despliegue en Railway (#189). |
-| 6 | **Build de producción:** `flutter build apk --release --dart-define-from-file=config/prod.json --obfuscate --split-debug-info=build/symbols`. Guardar `build/symbols`. | *Pendiente* |
-| 7 | **Instalación:** `adb install -r build/app/outputs/flutter-apk/app-release.apk`. Registrar en #102 la versión, el modelo y la versión de Android, con una captura. | *Pendiente* |
+| 5 | **Ambientes:** `config/dev.json` y `config/prod.json` con `API_URL` y compilar con `--dart-define-from-file`. En producción, `https`. | *Hecho* por Cisco. `config/prod.json` apunta a `https://kopay-api-production.up.railway.app` (#233). |
+| 6 | **Build de producción:** `flutter build apk --release --dart-define-from-file=config/prod.json --obfuscate --split-debug-info=build/symbols`. Guardar `build/symbols`. | *Hecho* en S5-16: APK 1.0.0 (1) firmado y ofuscado; los símbolos se guardan fuera del repo. El APK final sale de `main` (S5-17). |
+| 7 | **Instalación:** `adb install -r build/app/outputs/flutter-apk/app-release.apk`. Registrar en #102 la versión, el modelo y la versión de Android, con una captura. | *Hecho* en un emulador Android 15 ([registro](evidencias/s5-16/registro-instalacion.md)). Falta un teléfono físico con el APK final. |
 
 **APK o AAB:** el **APK** se instala directo en el teléfono y es lo que pide la entrega. El **AAB** (`flutter build appbundle --release`) solo sirve para Play Store, que genera un APK por dispositivo.
 
