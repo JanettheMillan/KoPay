@@ -153,7 +153,11 @@ La pantalla **Crear cuenta** pide nombre, correo y contraseña (8 a 72 caractere
 
 ### Vista de contador (HU-39, HU-40, HU-42)
 
-Hoy es una **maqueta** (S2-19): Clientes autorizados → Resumen del mes → Historial de solo lectura. La versión real, con sesión de contador y datos de la API, llega con S4-12, S5-09 y S5-12. Las reglas están en [navegacion-usuario-contador.md](navegacion-usuario-contador.md) y [reglas-roles-contador.md](reglas-roles-contador.md).
+El contador entra con su propia cuenta (rol `accountant`) y ve **Clientes autorizados → Resumen del mes → Historial de solo lectura**, con datos de la API (S4-12, S5-09, S5-12).
+
+- En el resumen puede cambiar de mes y tocar **Ver movimientos** para abrir el historial del mes.
+- **Descargar reporte del mes** genera un Excel (`kopay-reporte-<cliente>-<AAAA-MM>.xlsx`) con dos hojas. *Resumen* tiene el cliente, el periodo y los totales; *Movimientos* tiene los movimientos del mes. El archivo se comparte con el menú del teléfono. Es informativo y **no es una factura fiscal (CFDI)** (CC-12).
+- No puede crear, editar ni borrar nada (HU-42). Si el cliente revoca, la siguiente consulta muestra "Acceso retirado" (HU-41). Las reglas están en [navegacion-usuario-contador.md](navegacion-usuario-contador.md) y [reglas-roles-contador.md](reglas-roles-contador.md).
 
 ## 5. Reglas de negocio
 

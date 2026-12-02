@@ -22,13 +22,14 @@ Registra los cambios al alcance, a los requisitos o al plan después de aprobars
 | CC-09 | 1 dic 2026 | Se define cómo anular un pago guardado en la API (`DELETE …/payments/:paymentId`) | Completar D-10 con la API | Contrato §3.16.1; falta implementar | [#211](https://github.com/JanettheMillan/KoPay/issues/211), [#252](https://github.com/JanettheMillan/KoPay/pull/252) |
 | CC-10 | 1 dic 2026 | En el resumen del contador, "Pagos de tarjeta" pasa a "Pagos de tarjetas y deudas" | La cifra ya sumaba ambos pagos; solo el texto era impreciso | Texto en español e inglés | [captura](evidencias/capturas-2026-12-01/contador-resumen-etiqueta-corregida.png) |
 | CC-11 | 1 dic 2026 | Inicio muestra "Próximos pagos": un resumen que abre la lista de compromisos de tarjetas y deudas | H-01 de S5-15 (#256): el cálculo existía pero ninguna pantalla lo mostraba (HU-18, HU-23) | Sección en Inicio y pantalla nueva | [captura](evidencias/capturas-2026-12-01/proximos-pagos.png) |
+| CC-12 | 1 dic 2026 | El contador descarga un **reporte mensual** (XLSX) del cliente desde su resumen: totales del mes y movimientos | La vista del contador solo consultaba; el equipo pidió que tuviera una salida útil. Cambia en parte CD-02 ("informes descargables"): es un reporte informativo, **no una factura fiscal (CFDI)** | Botón en el resumen del cliente; sigue siendo solo lectura (HU-42) | [captura](evidencias/capturas-2026-12-01/contador-reporte-boton.png) |
 
 ## 2. Cambios descartados o que quedan fuera
 
 | ID | Fecha | Qué | Decisión | Registro |
 | :--- | :--- | :--- | :--- | :--- |
 | CD-01 | nov 2026 | Tarjeta "Probar registro de un ingreso (HU-02)" como prueba manual aparte | Descartada por decisión del equipo. HU-02 queda cubierta por la prueba automática de #134 y la regresión S5-13 | [#8](https://github.com/JanettheMillan/KoPay/issues/8) |
-| CD-02 | — | Conexión automática con bancos, edición de finanzas ajenas por el contador e informes contables descargables | Fuera de alcance desde el plan; no se pidieron | [plan](plan-del-proyecto.md) §7 |
+| CD-02 | — | Conexión automática con bancos, edición de finanzas ajenas por el contador e informes contables descargables | Fuera de alcance desde el plan. Desde CC-12 el contador sí descarga un reporte mensual informativo; las facturas fiscales (CFDI) y la edición siguen fuera | [plan](plan-del-proyecto.md) §7 |
 
 ## 3. Pendientes conocidos para la entrega
 

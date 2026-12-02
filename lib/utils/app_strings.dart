@@ -69,6 +69,9 @@ class AppStrings {
     required this.noClients,
     required this.cardPayments,
     required this.viewMovements,
+    required this.downloadReport,
+    required this.reportReady,
+    required this.reportError,
     required this.historyTitle,
     required this.readOnly,
     required this.debtsHeader,
@@ -263,6 +266,11 @@ class AppStrings {
   final String noClients;
   final String cardPayments;
   final String viewMovements;
+
+  // Reporte mensual del cliente para el contador.
+  final String downloadReport;
+  final String reportReady;
+  final String reportError;
   final String historyTitle;
   final String readOnly;
 
@@ -479,6 +487,9 @@ class AppStrings {
     noClients: 'Aún no tienes clientes autorizados.',
     cardPayments: 'Pagos de tarjetas y deudas',
     viewMovements: 'Ver movimientos',
+    downloadReport: 'Descargar reporte del mes',
+    reportReady: 'Reporte del mes listo',
+    reportError: 'No se pudo generar el reporte. Inténtalo de nuevo.',
     historyTitle: 'Movimientos',
     readOnly: 'Solo lectura: no se puede crear, editar ni borrar.',
     debtsHeader: 'DEUDAS',
@@ -673,6 +684,9 @@ class AppStrings {
     noClients: 'You have no authorized clients yet.',
     cardPayments: 'Card and debt payments',
     viewMovements: 'View activity',
+    downloadReport: 'Download monthly report',
+    reportReady: 'Monthly report ready',
+    reportError: 'Could not create the report. Please try again.',
     historyTitle: 'Activity',
     readOnly: 'Read only: nothing can be created, edited or deleted.',
     debtsHeader: 'DEBTS',

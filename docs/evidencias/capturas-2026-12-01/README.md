@@ -26,5 +26,7 @@ Capturas de la app actual para las tarjetas cuya pantalla no tenía captura en s
 | `contador-historial.png` | Historial del mes de Ana, marcado "Solo lectura" | #95 (S5-09) |
 | `inicio-proximos-pagos.png` | Inicio: resumen "1 por pagar · el próximo vence el 10 dic" (el préstamo ya está cubierto) | HU-18, HU-23 |
 | `proximos-pagos.png` | Pantalla Próximos pagos: Oro pendiente en 9 días y Préstamo cubierto en 11 días | HU-18, HU-23 |
+| `contador-reporte-boton.png` | Resumen del cliente para el contador con el botón "Descargar reporte del mes" | HU-40 |
+| `contador-reporte-compartir.png` | Al tocarlo se comparte `kopay-reporte-ana-ejemplo-2026-12.xlsx` (hojas Resumen y Movimientos) | HU-40, HU-42 |
 
 **Observación:** en el resumen del contador, la fila "Pagos de tarjeta" ($1,500) suma también el pago de la deuda ($1,000). El total es correcto y coincide con "Pagos" de Inicio de Ana, pero la etiqueta debería decir solo "Pagos". **Corregido el mismo día:** ahora dice "Pagos de tarjetas y deudas" (`contador-resumen-etiqueta-corregida.png`).
